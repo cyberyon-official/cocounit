@@ -90,7 +90,9 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         String[] options = { "-DsurefireVersion=2.22.2", "-DjunitVersion=5.3.2", "-Dtest=ATest,BTest",
                 "-Dsurefire.failIfNoSpecifiedTests=false" };
         EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
-        executeCleanTestStep(JUPITER, 0, JUPITER_ALL, options);
+        // Surefire 2.22 does not run the @Nested class of BTest when
+        // tests are given explicitly (-Dtest=BTest).
+        executeCleanTestStep(JUPITER, 0, JUPITER_ALL - 1, options);
         executeCleanTestStep(JUPITER, 0, 0, options);
     }
 
