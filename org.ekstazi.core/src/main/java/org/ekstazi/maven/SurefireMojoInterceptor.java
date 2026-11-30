@@ -16,7 +16,6 @@
 
 package org.ekstazi.maven;
 
-import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -104,6 +103,10 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
      * Checks that Surefire has all the metohds that are needed, i.e., check
      * Surefire version. Currently we support 2.7 and newer.
      * 
+     * Note that "forkMode" is not required: it was deprecated in
+     * Surefire 2.14 and removed in 3.0.0-M8 (replaced by "forkCount"
+     * and "reuseForks").
+     * 
      * @param mojo
      *            Surefire plugin
      * @throws Exception
@@ -114,12 +117,18 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
             // Check version specific methods/fields.
             // mojo.getClass().getMethod(GET_RUN_ORDER);
             getField(SKIP_TESTS_FIELD, mojo);
-            getField(FORK_MODE_FIELD, mojo);
+            if (!hasField(FORK_MODE_FIELD, mojo)) {
+                // Without forkMode, forking is configured with
+                // forkCount (2.14+).
+                mojo.getClass().getMethod(GET_FORK_COUNT);
+            }
 
             // We will always require the following.
             getField(ARGLINE_FIELD, mojo);
             getField(EXCLUDES_FIELD, mojo);
         } catch (NoSuchMethodException ex) {
+            throwMojoExecutionException(mojo, "Unsupported surefire version.  An alternative is to use select/restore goals.", ex);
+        } catch (NoSuchFieldException ex) {
             throwMojoExecutionException(mojo, "Unsupported surefire version.  An alternative is to use select/restore goals.", ex);
         }
     }
@@ -139,9 +148,9 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
         String forkMode = null;
         try {
             forkMode = getStringField(FORK_MODE_FIELD, mojo);
-        } catch (NoSuchMethodException ex) {
+        } catch (NoSuchFieldException ex) {
             // Nothing: earlier versions (before 2.1) of surefire did
-            // not have forkMode.
+            // not have forkMode, and it was removed in 3.0.0-M8.
         }
         if ((forkCount != null && forkCount.equals("0"))
                 || (forkMode != null && (forkMode.equals("never") || forkMode.equals("none")))) {
@@ -161,8 +170,13 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
     private static void updateExcludes(Object mojo) throws Exception {
         // Get excludes set by the user (in pom.xml in Surefire).
         List<String> currentExcludes = getListField(EXCLUDES_FIELD, mojo);
-        List<String> ekstaziExcludes = new ArrayList<String>(Arrays.asList(System.getProperty(EXCLUDES_INTERNAL_PROP)
-                .replace("[", "").replace("]", "").split(",")));
+        List<String> ekstaziExcludes = new ArrayList<String>();
+        for (String exclude : System.getProperty(EXCLUDES_INTERNAL_PROP).replace("[", "").replace("]", "").split(",")) {
+            // Skip empty entries (e.g., when no class is excluded).
+            if (!exclude.trim().isEmpty()) {
+                ekstaziExcludes.add(exclude.trim());
+            }
+        }
         List<String> newExcludes = ekstaziExcludes;
         if (currentExcludes != null) {
             newExcludes.addAll(currentExcludes);
@@ -186,8 +200,8 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
                 warn(mojo, "Ekstazi does not support parallel parameter.  This parameter will be set to null for this run.");
                 setField(PARALLEL_FIELD, mojo, null);
             }
-        } catch (NoSuchMethodException ex) {
-            // "parallel" was introduced in Surefire 2.2, so methods
+        } catch (NoSuchFieldException ex) {
+            // "parallel" was introduced in Surefire 2.2, so the field
             // may not exist, but we do not fail because default is
             // sequential execution.
         }

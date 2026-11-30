@@ -33,6 +33,21 @@ public class EkstaziPaths {
         return getEkstaziJarPath("org.ekstazi.ant-");
     }
 
+    /**
+     * Returns path to the JUnit Platform console launcher (standalone
+     * jar) if it is on the classpath, null otherwise.
+     */
+    public static String getJUnitPlatformConsoleJarPath() {
+        String classpath = System.getProperty("java.class.path");
+        String[] parts = classpath.split(System.getProperty("path.separator"));
+        for (String part : parts) {
+            if (new File(part).getName().startsWith("junit-platform-console-standalone-") && part.endsWith(".jar")) {
+                return part;
+            }
+        }
+        return null;
+    }
+
     public static String getEkstaziJarPath(String prefix) {
         String classpath = System.getProperty("java.class.path");
         String[] parts = classpath.split(System.getProperty("path.separator"));

@@ -1,0 +1,69 @@
+/*
+ * Copyright 2014-present Milos Gligoric
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.ekstazi.junit5;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.ekstazi.Ekstazi;
+import org.ekstazi.log.Log;
+import org.junit.platform.engine.FilterResult;
+import org.junit.platform.engine.TestDescriptor;
+import org.junit.platform.launcher.PostDiscoveryFilter;
+
+/**
+ * Removes tests of test classes that are not affected by the changes
+ * since the last run; this is the counterpart of
+ * {@link org.ekstazi.junit.AffectingBuilder} for JUnit 4.
+ *
+ * When Ekstazi is used from Maven, non-affected test classes are
+ * already excluded by Surefire, so this filter is a second line of
+ * defense, e.g., when excludes are ignored because specific tests are
+ * requested (-Dtest=...).
+ *
+ * Post-discovery filters are registered via ServiceLoader since JUnit
+ * Platform 1.7 (JUnit 5.7); with older versions, the filter is simply
+ * not used.
+ */
+public class JUnit5AffectedFilter implements PostDiscoveryFilter {
+
+    /** Result of checking if a test class is affected (per class) */
+    private final Map<String, Boolean> mClassName2Affected = new ConcurrentHashMap<String, Boolean>();
+
+    @Override
+    public FilterResult apply(TestDescriptor descriptor) {
+        if (!JUnit5Support.isEnabled()) {
+            return FilterResult.included("Ekstazi is not enabled");
+        }
+        try {
+            String className = JUnit5TestClasses.findTrackedClassName(descriptor);
+            if (className == null) {
+                return FilterResult.included("Not a test class tracked by Ekstazi");
+            }
+            Boolean isAffected = mClassName2Affected.get(className);
+            if (isAffected == null) {
+                isAffected = Ekstazi.inst().isClassAffected(className);
+                mClassName2Affected.put(className, isAffected);
+            }
+            return isAffected ? FilterResult.included("Affected by changes")
+                    : FilterResult.excluded("Not affected by changes (Ekstazi)");
+        } catch (Throwable ex) {
+            Log.w("Ekstazi could not check if " + descriptor.getUniqueId() + " is affected: " + ex);
+            return FilterResult.included("Ekstazi could not check if affected");
+        }
+    }
+}

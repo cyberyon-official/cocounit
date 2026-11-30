@@ -28,6 +28,7 @@ import org.ekstazi.Names;
 import org.ekstazi.data.DependencyAnalyzer;
 import org.ekstazi.io.FileRecorder;
 import org.ekstazi.junit.JUnitCFT;
+import org.ekstazi.junit5.JUnit5Support;
 import org.ekstazi.maven.MavenCFT;
 import org.ekstazi.monitor.CoverageMonitor;
 
@@ -135,10 +136,16 @@ public class EkstaziAgent {
         Config.X_INSTRUMENT_CODE_V = false;
         instrumentation.addTransformer(new JUnitCFT(), false);
         instrumentation.addTransformer(new CollectLoadedCFT(), false);
+        // JUnit Platform (JUnit 5+) support is registered via
+        // ServiceLoader; it only has to be enabled.
+        JUnit5Support.enable();
     }
 
     private static void initJUnitMode(Instrumentation instrumentation) {
         instrumentation.addTransformer(new JUnitCFT(), false);
+        // JUnit Platform (JUnit 5+) support is registered via
+        // ServiceLoader; it only has to be enabled.
+        JUnit5Support.enable();
     }
 
     /**

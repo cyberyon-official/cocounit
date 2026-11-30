@@ -34,9 +34,28 @@ public abstract class AbstractMavenPluginIT extends AbstractIT {
     private void executeStep(String testName, int expectedExitStatus, int expectedNumOfTests, MavenCmd.Phase[] phases, String... options) throws Exception {
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases, options);
         maven.execute();
-        Assert.assertEquals(expectedExitStatus, maven.getExitStatus());
+        Assert.assertEquals(describe(maven), expectedExitStatus, maven.getExitStatus());
         int actualNumOfTests = getNumOfTests(maven.getOutput());
-        Assert.assertEquals(expectedNumOfTests, actualNumOfTests);
+        Assert.assertEquals(describe(maven), expectedNumOfTests, actualNumOfTests);
+    }
+
+    /**
+     * Describes the given (executed) command for assertion messages:
+     * the command and the end of its output.
+     */
+    private static String describe(MavenCmd maven) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(maven.getCommandAsString().replace('\n', ' ')).append('\n');
+        String[] output = maven.getOutput();
+        if (output != null) {
+            int maxLines = 150;
+            for (int i = Math.max(0, output.length - maxLines); i < output.length; i++) {
+                sb.append(output[i]).append('\n');
+            }
+        } else {
+            sb.append(maven.getExceptionMessage()).append('\n');
+        }
+        return sb.toString();
     }
 
     protected void executeCleanTestStep(String testName, int expectedExitStatus, int expectedNumOfTests, String... options) throws Exception {

@@ -13,7 +13,25 @@
   <name>${project.groupId}:${project.artifactId}</name>
   <url>www.ekstazi.org</url>
   <description>Ekstazi: Regression testing tool for Java - core project</description>
-  
+
+  <properties>
+    <!-- Oldest JUnit Platform release supported; we compile
+         against it to make sure that only APIs available in all
+         JUnit Platform (JUnit 5+) versions are used. -->
+    <junit.platform.min.version>1.0.0</junit.platform.min.version>
+  </properties>
+
+  <dependencies>
+    <!-- JUnit Platform (JUnit 5+) support; provided by the project
+         under test at runtime. -->
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <version>${junit.platform.min.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
   <build>
     <plugins>
       <plugin>
