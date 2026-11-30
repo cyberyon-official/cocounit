@@ -104,9 +104,11 @@ unless the Ekstazi agent is running.
   only if Surefire excludes are ignored, e.g., with `-Dtest=...`);
   with older versions, selection relies on Surefire excludes only.
 * As for JUnit 4, tests have to be run sequentially (Jupiter
-  `junit.jupiter.execution.parallel.enabled` is not supported) and
-  test classes have to be loaded by the system class loader
-  (Surefire default `useSystemClassLoader=true`).
+  `junit.jupiter.execution.parallel.enabled` is not supported).
+* Test classes have to be loaded by the system class loader, so
+  Ekstazi sets Surefire `useSystemClassLoader` to `true` (with a
+  warning) if it is `false`.  Projects with a `module-info.java` (run
+  on the module path by Surefire 3.x) are supported.
 
 ## Acknowledgments
 
