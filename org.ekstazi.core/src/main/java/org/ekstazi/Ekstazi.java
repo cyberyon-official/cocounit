@@ -125,6 +125,31 @@ public final class Ekstazi {
         }
     }
     
+    /**
+     * Same as {@link #beginClassCoverage(String)}, but dependencies
+     * collected so far are not cleaned; used when test classes run
+     * concurrently (each class then gets all dependencies collected
+     * in the JVM until it finishes).
+     */
+    public void beginClassCoverageKeepingCollected(String className) {
+        Log.d("Begin measuring coverage (keeping collected): ", className);
+        if (mIsEnabled) {
+            mDependencyAnalyzer.beginClassCoverage(className, false);
+        }
+    }
+
+    /**
+     * Same as {@link #endClassCoverage(String, boolean)}, but collected
+     * dependencies are not cleaned after they are saved.
+     */
+    public void endClassCoverageKeepingCollected(String className, boolean isFailOrError) {
+        recordOutcome(className, isFailOrError);
+        Log.d("End measuring coverage (keeping collected): " + className);
+        if (mIsEnabled) {
+            mDependencyAnalyzer.endClassCoverage(className, false);
+        }
+    }
+
     private void endClassCoverage(String className) {
         Log.d("End measuring coverage: " + className);
         if (mIsEnabled) {
@@ -142,6 +167,14 @@ public final class Ekstazi {
      * Saves info about the results of running the given test class.
      */
     public void endClassCoverage(String className, boolean isFailOrError) {
+        recordOutcome(className, isFailOrError);
+        endClassCoverage(className);
+    }
+
+    /**
+     * Records if the given test class failed (to support force.failing).
+     */
+    private void recordOutcome(String className, boolean isFailOrError) {
         File testResultsDir = new File(Config.ROOT_DIR_V, Names.TEST_RESULTS_DIR_NAME);
         File outcomeFile = new File(testResultsDir, className);
         if (isFailOrError) {
@@ -155,7 +188,6 @@ public final class Ekstazi {
         } else {
             outcomeFile.delete();
         }
-        endClassCoverage(className);
     }
 
     // INTERNAL

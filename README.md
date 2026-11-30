@@ -103,8 +103,14 @@ unless the Ekstazi agent is running.
 * The `PostDiscoveryFilter` requires JUnit 5.7 or newer (it matters
   only if Surefire excludes are ignored, e.g., with `-Dtest=...`);
   with older versions, selection relies on Surefire excludes only.
-* As for JUnit 4, tests have to be run sequentially (Jupiter
-  `junit.jupiter.execution.parallel.enabled` is not supported).
+* Dependencies are collected per JVM, so they cannot be attributed
+  precisely to test classes that run concurrently.  When Jupiter
+  parallel execution is enabled (or a class starts while another is
+  running), Ekstazi switches to a safe mode: each test class gets all
+  dependencies collected in the JVM until it finishes, so no affected
+  test is skipped, but fewer tests are skipped.  To run test classes
+  in parallel with precise selection, fork JVMs instead (Surefire
+  `forkCount`).
 * Test classes have to be loaded by the system class loader, so
   Ekstazi sets Surefire `useSystemClassLoader` to `true` (with a
   warning) if it is `false`.  Projects with a `module-info.java` (run
