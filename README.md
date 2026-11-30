@@ -33,6 +33,11 @@ focus on Java LTS versions, other versions might work as well.)
 | Ekstazi SHA | Java | Maven | JUnit |
 | ----------- | ---- | ----- | ----- |
 | 16fffb9e    | 8; 11 :eight_pointed_black_star: ; 17 :eight_pointed_black_star: ; 21 :eight_pointed_black_star: | 3.5.2 | 3.8.2; 4.10; 4.13.2 |
+| 565d9da :large_blue_diamond: | 8; 11 :eight_pointed_black_star: ; 17 :eight_pointed_black_star: ; 21 :eight_pointed_black_star: | 3.9.15 | 3.8.2; 4.13.2; 5.3.2; 5.9.3; 5.11.4; 6.0.3 (Java 17+) |
+
+:large_blue_diamond: With Surefire 2.x and 3.x (JUnit 5/6 tests were
+run with Surefire 2.22.2, 3.0.0, and 3.5.2); see
+`.github/workflows/build.yml`.
 
 :eight_pointed_black_star: Running these configuration requires
 setting an extra option on command line:
