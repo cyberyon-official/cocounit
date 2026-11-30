@@ -121,9 +121,11 @@ public class EkstaziAgent {
         try {
             for (Class<?> clz : instrumentation.getAllLoadedClasses()) {
                 String name = clz.getName();
+                // Class.getName returns binary names.
                 if (name.equals(Names.ABSTRACT_SUREFIRE_MOJO_CLASS_VM)
-                        || name.equals(Names.SUREFIRE_PLUGIN_VM)
-                        || name.equals(Names.FAILSAFE_PLUGIN_VM)) {
+                        || name.equals(Names.SUREFIRE_PLUGIN_BIN)
+                        || name.equals(Names.SUREFIRE_MOJO_BIN)
+                        || name.equals(Names.FAILSAFE_PLUGIN_BIN)) {
                     instrumentation.retransformClasses(clz);
                 }
             }

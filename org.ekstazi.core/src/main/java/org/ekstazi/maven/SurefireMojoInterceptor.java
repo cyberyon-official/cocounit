@@ -85,7 +85,9 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
     // INTERNAL
 
     private static boolean isSurefirePlugin(Object mojo) throws Exception {
-        return mojo.getClass().getName().equals(MavenNames.SUREFIRE_PLUGIN_BIN);
+        String className = mojo.getClass().getName();
+        // SurefirePlugin was renamed to SurefireMojo in Surefire 3.x.
+        return className.equals(MavenNames.SUREFIRE_PLUGIN_BIN) || className.equals(MavenNames.SUREFIRE_MOJO_BIN);
     }
 
     private static boolean isFailsafePlugin(Object mojo) throws Exception {

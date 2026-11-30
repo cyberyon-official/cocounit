@@ -21,6 +21,10 @@ public final class MavenNames {
     public static final String SUREFIRE_PLUGIN_VM = "org/apache/maven/plugin/surefire/SurefirePlugin";
     public static final String SUREFIRE_PLUGIN_BIN = "org.apache.maven.plugin.surefire.SurefirePlugin";
 
+    /** Surefire mojo (SurefirePlugin was renamed to SurefireMojo in Surefire 3.x) */
+    public static final String SUREFIRE_MOJO_VM = "org/apache/maven/plugin/surefire/SurefireMojo";
+    public static final String SUREFIRE_MOJO_BIN = "org.apache.maven.plugin.surefire.SurefireMojo";
+
     public static final String FAILSAFE_PLUGIN_VM = "org/apache/maven/plugin/failsafe/IntegrationTestMojo";
     public static final String FAILSAFE_PLUGIN_BIN = "org.apache.maven.plugin.failsafe.IntegrationTestMojo";
 
