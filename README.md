@@ -94,16 +94,10 @@ are also excluded by Surefire, as for JUnit 4).  Both are inactive
 unless the Ekstazi agent is running.
 
 * Selection is done per test class; `@Nested` classes are part of
-  their enclosing class.  Experimental method-level selection can be
-  enabled with `-Dekstazi.xargs=junit5.method.selection=true` (or
-  `<xargs>` in the plugin configuration; JUnit 5.7+ or Surefire with
-  any JUnit 5): affected classes are still selected as a whole by
-  Surefire, and only their affected test methods are run.  The
-  dependencies of a test method include those of its class collected
-  outside of test methods (e.g., `@BeforeAll`), and the selection
-  falls back to whole classes when classes run concurrently.  Dependencies used while a class is prepared
+  their enclosing class.  Dependencies used while a class is prepared
   (e.g., extensions declared with `@ExtendWith`, class-level
-  conditions) belong to the class.
+  conditions) belong to the class.  See below for the experimental
+  method-level selection.
 * JUnit 4 tests run by the JUnit Vintage engine are handled by the
   JUnit 4 support of Ekstazi; classes in a `@Suite` are tracked
   individually (not the suite).
@@ -123,6 +117,38 @@ unless the Ekstazi agent is running.
   Ekstazi sets Surefire `useSystemClassLoader` to `true` (with a
   warning) if it is `false`.  Projects with a `module-info.java` (run
   on the module path by Surefire 3.x) are supported.
+
+#### Method-level selection (experimental)
+
+For JUnit 5+ tests, Ekstazi can also select test methods: affected
+test classes are still selected as a whole (e.g., by Surefire), and
+only their affected test methods are run.  Enable it with the
+`methodselection` parameter (default: `false`), or on the command
+line with `-Dekstazi.methodselection=true`:
+
+```xml
+<plugin>
+  <groupId>org.ekstazi</groupId>
+  <artifactId>ekstazi-maven-plugin</artifactId>
+  <version>${ekstaziVersion}</version>
+  <configuration>
+    <methodselection>true</methodselection>
+  </configuration>
+  <executions>
+    <execution>
+      <id>ekstazi</id>
+      <goals><goal>select</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+The dependencies of a test method include those of its class collected
+outside of test methods (e.g., `@BeforeAll`), so a change to the test
+class itself selects all its methods; the benefit comes from changes
+to code used by some test methods only.  Selection falls back to whole
+classes when classes run concurrently.  JUnit 3 and 4 tests are always
+selected per class.
 
 ## Acknowledgments
 

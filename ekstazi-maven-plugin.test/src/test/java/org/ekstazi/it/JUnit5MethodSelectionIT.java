@@ -31,7 +31,7 @@ public class JUnit5MethodSelectionIT extends AbstractSurefireIT {
 
     private static final String TEST_NAME = "junit5-methods";
 
-    private static final String METHOD_SELECTION = "-Dekstazi.xargs=junit5.method.selection=true";
+    private static final String METHOD_SELECTION = "-Dekstazi.methodselection=true";
 
     @Test
     public void testOnlyAffectedMethodsAreRun() throws Exception {
@@ -55,6 +55,21 @@ public class JUnit5MethodSelectionIT extends AbstractSurefireIT {
         } finally {
             write(a, originalA);
             write(b, originalB);
+        }
+    }
+
+    // Without the parameter, test classes are selected as a whole.
+    @Test
+    public void testClassSelectionByDefault() throws Exception {
+        EkstaziPaths.removeEkstaziDirectories(getClass(), TEST_NAME);
+        File a = new File(getTestDir(TEST_NAME), "src/main/java/p/A.java");
+        String originalA = read(a);
+        try {
+            executeCleanTestStep(TEST_NAME, 0, 5);
+            write(a, originalA.replace("return 1;", "return 2;"));
+            executeCleanTestStep(TEST_NAME, 0, 5);
+        } finally {
+            write(a, originalA);
         }
     }
 

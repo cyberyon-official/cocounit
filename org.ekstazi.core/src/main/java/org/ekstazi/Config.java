@@ -222,7 +222,7 @@ public final class Config {
 
     @Opt(desc = "Experimental: select JUnit 5 (JUnit Platform) tests at the level of test methods.")
     public static boolean JUNIT5_METHOD_SELECTION_V = false;
-    protected static final String JUNIT5_METHOD_SELECTION_N = "junit5.method.selection";
+    public static final String JUNIT5_METHOD_SELECTION_N = "junit5.method.selection";
 
     @Opt(desc = "Tests that are never run with Tool (as a list of strings separated by ':').")
     private static String[] SELECTION_EXCLUDES_V = null;
