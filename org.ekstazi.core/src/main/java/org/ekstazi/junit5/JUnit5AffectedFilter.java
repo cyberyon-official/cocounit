@@ -36,8 +36,9 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
  * requested (-Dtest=...).
  *
  * Post-discovery filters are registered via ServiceLoader since JUnit
- * Platform 1.7 (JUnit 5.7); with older versions, the filter is simply
- * not used.
+ * Platform 1.7 (JUnit 5.7); with older versions, the filter is added
+ * to discovery requests when they are built (see
+ * {@link JUnit5Support#beforeDiscoveryRequestBuilt(Object)}).
  */
 public class JUnit5AffectedFilter implements PostDiscoveryFilter {
 

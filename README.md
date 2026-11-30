@@ -100,9 +100,10 @@ unless the Ekstazi agent is running.
 * JUnit 4 tests run by the JUnit Vintage engine are handled by the
   JUnit 4 support of Ekstazi; classes in a `@Suite` are tracked
   individually (not the suite).
-* The `PostDiscoveryFilter` requires JUnit 5.7 or newer (it matters
-  only if Surefire excludes are ignored, e.g., with `-Dtest=...`);
-  with older versions, selection relies on Surefire excludes only.
+* The `PostDiscoveryFilter` matters when Surefire excludes are
+  ignored (e.g., with `-Dtest=...`).  JUnit 5.7+ registers it via
+  `ServiceLoader`; for older versions, Ekstazi adds it to the
+  discovery request when the request is built.
 * Dependencies are collected per JVM, so they cannot be attributed
   precisely to test classes that run concurrently.  When Jupiter
   parallel execution is enabled (or a class starts while another is
