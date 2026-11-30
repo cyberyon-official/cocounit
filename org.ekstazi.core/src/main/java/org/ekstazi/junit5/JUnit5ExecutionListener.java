@@ -19,8 +19,10 @@ package org.ekstazi.junit5;
 import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 import org.ekstazi.Config;
 import org.ekstazi.Ekstazi;
@@ -76,6 +78,18 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
         private final String mClassName;
         private boolean mIsFailing;
 
+        // Method-level selection (sequential mode only).
+
+        /** Dependencies collected outside of tests (e.g., @BeforeAll) */
+        private final Set<String> mClassScopeURLs = new HashSet<String>();
+
+        /** Dependencies collected by each test (method) */
+        private final Map<String, Set<String>> mTestName2URLs = new HashMap<String, Set<String>>();
+
+        /** Test being run (unique id and name), if any */
+        private String mCurrentTestUniqueId;
+        private String mCurrentTestName;
+
         ClassRun(String className) {
             this.mClassName = className;
         }
@@ -122,7 +136,9 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
         try {
             // Nodes inside a tracked class (e.g., @Nested classes) belong
             // to the class.
-            if (findRunningClass(mRunningParentIds.get(uniqueId)) != null) {
+            ClassRun owner = findRunningClass(mRunningParentIds.get(uniqueId));
+            if (owner != null) {
+                startTest(owner, uniqueId, testIdentifier);
                 return;
             }
             String className = JUnit5TestClasses.getTrackedClassName(UniqueId.parse(uniqueId),
@@ -159,6 +175,9 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
             ClassRun owner = findRunningClass(uniqueId);
             if (owner != null && testExecutionResult.getStatus() == TestExecutionResult.Status.FAILED) {
                 owner.mIsFailing = true;
+            }
+            if (owner != null && uniqueId.equals(owner.mCurrentTestUniqueId)) {
+                finishTest(owner);
             }
             ClassRun classRun = mRunningClasses.remove(uniqueId);
             if (classRun != null) {
@@ -207,10 +226,90 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
 
     private void endClassCoverage(ClassRun classRun) {
         if (mIsConcurrent) {
+            if (Config.JUNIT5_METHOD_SELECTION_V) {
+                // Dependencies of tests cannot be separated: forget them,
+                // so that all tests of the class are selected next time
+                // the class is affected.
+                Ekstazi.inst().removeTestDependencies(classRun.mClassName);
+            }
             Ekstazi.inst().endClassCoverageKeepingCollected(classRun.mClassName, classRun.mIsFailing);
+        } else if (Config.JUNIT5_METHOD_SELECTION_V) {
+            endClassCoverageWithTests(classRun);
         } else {
             Ekstazi.inst().endClassCoverage(classRun.mClassName, classRun.mIsFailing);
         }
+    }
+
+    // METHOD-LEVEL SELECTION (experimental, junit5.method.selection)
+    //
+    // Dependencies of a test (method) are those collected while the test
+    // runs plus those collected for its class outside of tests (e.g.,
+    // static initializers, @BeforeAll), so a test is never skipped when
+    // something its class needs changes.  The class dependencies are
+    // the union of all of them, including those saved for tests that
+    // were not run (not affected), so that the class is selected (e.g.,
+    // not excluded by Surefire) when any of its tests is affected.
+
+    /**
+     * Starts collecting dependencies of a test (outermost node with a
+     * method source inside the class, e.g., a parameterized test with
+     * all its invocations).
+     */
+    private void startTest(ClassRun owner, String uniqueId, TestIdentifier testIdentifier) {
+        if (!Config.JUNIT5_METHOD_SELECTION_V || mIsConcurrent || owner.mCurrentTestUniqueId != null) {
+            return;
+        }
+        String testName = JUnit5TestClasses.getTestName(testIdentifier.getSource().orElse(null));
+        if (testName == null) {
+            return;
+        }
+        addAll(owner.mClassScopeURLs, CoverageMonitor.getURLs());
+        CoverageMonitor.clean();
+        owner.mCurrentTestUniqueId = uniqueId;
+        owner.mCurrentTestName = testName;
+    }
+
+    private void finishTest(ClassRun owner) {
+        Set<String> testURLs = owner.mTestName2URLs.get(owner.mCurrentTestName);
+        if (testURLs == null) {
+            testURLs = new HashSet<String>();
+            owner.mTestName2URLs.put(owner.mCurrentTestName, testURLs);
+        }
+        addAll(testURLs, CoverageMonitor.getURLs());
+        CoverageMonitor.clean();
+        owner.mCurrentTestUniqueId = null;
+        owner.mCurrentTestName = null;
+    }
+
+    private void endClassCoverageWithTests(ClassRun classRun) {
+        if (classRun.mCurrentTestUniqueId != null) {
+            finishTest(classRun);
+        }
+        addAll(classRun.mClassScopeURLs, CoverageMonitor.getURLs());
+        Ekstazi ekstazi = Ekstazi.inst();
+        // Class dependencies: everything, including saved dependencies of
+        // tests that did not run.
+        CoverageMonitor.addURLs(toArray(classRun.mClassScopeURLs));
+        for (Set<String> testURLs : classRun.mTestName2URLs.values()) {
+            CoverageMonitor.addURLs(toArray(testURLs));
+        }
+        CoverageMonitor.addURLs(ekstazi.loadTestDependencyURLs(classRun.mClassName));
+        ekstazi.endClassCoverage(classRun.mClassName, classRun.mIsFailing);
+        for (Map.Entry<String, Set<String>> entry : classRun.mTestName2URLs.entrySet()) {
+            Set<String> urls = new HashSet<String>(entry.getValue());
+            urls.addAll(classRun.mClassScopeURLs);
+            ekstazi.saveTestDependencies(classRun.mClassName, entry.getKey(), toArray(urls));
+        }
+    }
+
+    private static void addAll(Set<String> set, String[] urls) {
+        for (String url : urls) {
+            set.add(url);
+        }
+    }
+
+    private static String[] toArray(Set<String> set) {
+        return set.toArray(new String[set.size()]);
     }
 
     private void enableConcurrentMode(String reason) {

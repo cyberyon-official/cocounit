@@ -17,16 +17,19 @@
 package org.ekstazi.data;
 
 import java.io.File;
+import java.io.FileFilter;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
 
 import org.ekstazi.Config;
+import org.ekstazi.Names;
 import org.ekstazi.hash.Hasher;
 import org.ekstazi.log.Log;
 import org.ekstazi.monitor.CoverageMonitor;
@@ -170,6 +173,74 @@ public final class DependencyAnalyzer {
         isAffected = isAffected(regData);
         recordTestAffectedOutcome(fullMethodName, isAffected);
         return isAffected;
+    }
+
+    // TEST (METHOD) LEVEL; used for JUnit 5 method-level selection.
+    // Dependencies of tests are stored in a subdirectory of the root
+    // directory (so that tools that find non-affected classes from the
+    // root directory are not impacted), one file per test, named
+    // className.testName.
+
+    /**
+     * Saves the given dependencies (URLs) of the given test.
+     */
+    public synchronized void saveTestDependencies(String className, String testName, String[] externalForms) {
+        File testsDir = getTestsDir();
+        testsDir.mkdirs();
+        Map<String, String> hashes = mHasher.hashExternalForms(externalForms);
+        Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
+        for (Entry<String, String> entry : hashes.entrySet()) {
+            regData.add(new RegData(entry.getKey(), entry.getValue()));
+        }
+        mStorer.save(testsDir.getAbsolutePath(), className, testName, regData);
+    }
+
+    /**
+     * Returns true if the given test is affected, i.e., its
+     * dependencies are not known or any of them changed.
+     */
+    public synchronized boolean isTestAffected(String className, String testName) {
+        Set<RegData> regData = mStorer.load(getTestsDir().getAbsolutePath(), className, testName);
+        return isAffected(regData);
+    }
+
+    /**
+     * Returns the URLs of the dependencies of all tests of the given
+     * class (for which dependencies were saved).
+     */
+    public synchronized String[] loadTestDependencyURLs(String className) {
+        Set<String> externalForms = new HashSet<String>();
+        for (File file : listTestFiles(className)) {
+            Set<RegData> regData = mStorer.load(file.getParent(), file.getName());
+            if (regData != null) {
+                for (RegData datum : regData) {
+                    externalForms.add(datum.getURLExternalForm());
+                }
+            }
+        }
+        return externalForms.toArray(new String[externalForms.size()]);
+    }
+
+    /**
+     * Removes the dependencies of all tests of the given class.
+     */
+    public synchronized void removeTestDependencies(String className) {
+        for (File file : listTestFiles(className)) {
+            file.delete();
+        }
+    }
+
+    private File getTestsDir() {
+        return new File(new File(mRootDir), Names.JUNIT5_TESTS_DIR_NAME);
+    }
+
+    private File[] listTestFiles(final String className) {
+        File[] files = getTestsDir().listFiles(new FileFilter() {
+            public boolean accept(File file) {
+                return file.isFile() && file.getName().startsWith(className + ".");
+            }
+        });
+        return files == null ? new File[0] : files;
     }
 
     // INTERNAL

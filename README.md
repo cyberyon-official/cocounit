@@ -94,7 +94,14 @@ are also excluded by Surefire, as for JUnit 4).  Both are inactive
 unless the Ekstazi agent is running.
 
 * Selection is done per test class; `@Nested` classes are part of
-  their enclosing class.  Dependencies used while a class is prepared
+  their enclosing class.  Experimental method-level selection can be
+  enabled with `-Dekstazi.xargs=junit5.method.selection=true` (or
+  `<xargs>` in the plugin configuration; JUnit 5.7+ or Surefire with
+  any JUnit 5): affected classes are still selected as a whole by
+  Surefire, and only their affected test methods are run.  The
+  dependencies of a test method include those of its class collected
+  outside of test methods (e.g., `@BeforeAll`), and the selection
+  falls back to whole classes when classes run concurrently.  Dependencies used while a class is prepared
   (e.g., extensions declared with `@ExtendWith`, class-level
   conditions) belong to the class.
 * JUnit 4 tests run by the JUnit Vintage engine are handled by the

@@ -220,6 +220,10 @@ public final class Config {
     public static boolean FORCE_FAILING_V;
     protected static final String FORCE_FAILING_N = "force.failing";
 
+    @Opt(desc = "Experimental: select JUnit 5 (JUnit Platform) tests at the level of test methods.")
+    public static boolean JUNIT5_METHOD_SELECTION_V = false;
+    protected static final String JUNIT5_METHOD_SELECTION_N = "junit5.method.selection";
+
     @Opt(desc = "Tests that are never run with Tool (as a list of strings separated by ':').")
     private static String[] SELECTION_EXCLUDES_V = null;
     protected static final String SELECTION_EXCLUDES_N = "selection.excludes";
@@ -363,6 +367,7 @@ public final class Config {
         SELECTION_INCLUDES_V = getArray(props, SELECTION_INCLUDES_N, SELECTION_INCLUDES_V);
         FORCE_ALL_V = getBoolean(props, FORCE_ALL_N, FORCE_ALL_V);
         FORCE_FAILING_V = getBoolean(props, FORCE_FAILING_N, FORCE_FAILING_V);
+        JUNIT5_METHOD_SELECTION_V = getBoolean(props, JUNIT5_METHOD_SELECTION_N, JUNIT5_METHOD_SELECTION_V);
         HASH_WITHOUT_DEBUGINFO_V = getBoolean(props, HASH_WITHOUT_DEBUGINFO_N, HASH_WITHOUT_DEBUGINFO_V);
         CACHE_SEEN_CLASSES_V = getBoolean(props, CACHE_SEEN_CLASSES_N, CACHE_SEEN_CLASSES_V);
         X_IGNORE_ALL_TESTS_V = getBoolean(props, X_IGNORE_ALL_TESTS_N, X_IGNORE_ALL_TESTS_V);
