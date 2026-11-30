@@ -19,6 +19,7 @@ package org.ekstazi.junit5;
 import org.ekstazi.Config;
 import org.ekstazi.Ekstazi;
 import org.ekstazi.log.Log;
+import org.ekstazi.monitor.CoverageMonitor;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.UniqueId;
 import org.junit.platform.launcher.TestExecutionListener;
@@ -32,7 +33,13 @@ import org.junit.platform.launcher.TestPlan;
  *
  * Coverage is collected per test class: it starts when the outermost
  * node of a tracked test class starts (see {@link JUnit5TestClasses})
- * and it ends when that node finishes.  The test class is marked as
+ * and it ends when that node finishes.  Dependencies collected since
+ * the previous test class finished (or since the test plan started)
+ * are also attributed to the class: the engine prepares a class
+ * before starting it (e.g., Jupiter instantiates extensions declared
+ * with @ExtendWith, reads static extension fields, and evaluates
+ * class-level conditions), similarly to how runners are created
+ * before they run in JUnit 4.  The test class is marked as
  * failing if any node inside the class failed (aborted tests, e.g.,
  * failed assumptions, are not considered failures, as for JUnit 4).
  *
@@ -61,6 +68,9 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
         // Make sure that Ekstazi is initialized before any test runs.
         Ekstazi.inst();
         warnIfParallelExecution();
+        // Forget what was collected during discovery (e.g., reflection on
+        // all test classes); see executionStarted.
+        CoverageMonitor.clean();
     }
 
     @Override
@@ -77,7 +87,10 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
             mCurrentUniqueId = testIdentifier.getUniqueId();
             mCurrentClassName = className;
             mIsCurrentFailing = false;
+            // Keep what was collected while the class was prepared.
+            String[] preparationURLs = CoverageMonitor.getURLs();
             Ekstazi.inst().beginClassCoverage(className);
+            CoverageMonitor.addURLs(preparationURLs);
             JUnit5Support.recordTestClassHierarchy(className);
         } catch (Throwable ex) {
             reportProblem("starting", ex);

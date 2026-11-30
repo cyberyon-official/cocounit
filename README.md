@@ -94,7 +94,9 @@ are also excluded by Surefire, as for JUnit 4).  Both are inactive
 unless the Ekstazi agent is running.
 
 * Selection is done per test class; `@Nested` classes are part of
-  their enclosing class.
+  their enclosing class.  Dependencies used while a class is prepared
+  (e.g., extensions declared with `@ExtendWith`, class-level
+  conditions) belong to the class.
 * JUnit 4 tests run by the JUnit Vintage engine are handled by the
   JUnit 4 support of Ekstazi; classes in a `@Suite` are tracked
   individually (not the suite).
