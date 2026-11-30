@@ -19,9 +19,9 @@ package org.ekstazi.instrument;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.ekstazi.agent.Instr;
-import org.ekstazi.asm.ClassVisitor;
-import org.ekstazi.asm.MethodVisitor;
-import org.ekstazi.asm.Opcodes;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * {@link ClassVisitor} that instruments methods for collecting class
@@ -54,9 +54,11 @@ public class CoverageClassVisitor extends ClassVisitor {
     // Java 21 65.0
     // Java 22 66.0
     // Java 23 67.0
+    // Java 24 68.0
+    // Java 25 69.0
 
-    /** Max supported Java class file version */
-    protected final int MAX_SUPPORTED_JAVA_VERSION = 65;
+    /** Max supported Java class file version (see Instr) */
+    protected final int MAX_SUPPORTED_JAVA_VERSION = Instr.MAX_SUPPORTED_CLASS_VERSION;
 
     // TODO: Revisit the need for this var.
     /** Support for old Java version */
@@ -153,6 +155,16 @@ public class CoverageClassVisitor extends ClassVisitor {
      */
     public boolean isModifiable() {
         return isModifiable;
+    }
+
+    /**
+     * Returns true if the visited class was instrumented to collect
+     * coverage, false if it could not be (e.g., its class file
+     * version is newer than the versions supported by ASM).  This
+     * method should be invoked after the class is visited.
+     */
+    public boolean isInstrumented() {
+        return isModifiable && (mVersion <= MAX_SUPPORTED_JAVA_VERSION || mVersion >= MIN_OLD_JAVA_VERSION);
     }
 
     /**

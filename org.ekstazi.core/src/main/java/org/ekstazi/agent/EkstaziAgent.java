@@ -29,6 +29,7 @@ import org.ekstazi.data.DependencyAnalyzer;
 import org.ekstazi.io.FileRecorder;
 import org.ekstazi.junit.JUnitCFT;
 import org.ekstazi.junit5.JUnit5Support;
+import org.ekstazi.log.Log;
 import org.ekstazi.maven.MavenCFT;
 import org.ekstazi.monitor.CoverageMonitor;
 
@@ -185,8 +186,17 @@ public class EkstaziAgent {
         if (sInstrumentation == null) {
             sInstrumentation = instrumentation;
             if (Config.DEPENDENCIES_NIO_V) {
-                System.setSecurityManager(new FileRecorder(Config.DEPENDENCIES_NIO_INCLUDES_V,
-                        Config.DEPENDENCIES_NIO_EXCLUDES_V));
+                try {
+                    System.setSecurityManager(new FileRecorder(Config.DEPENDENCIES_NIO_INCLUDES_V,
+                            Config.DEPENDENCIES_NIO_EXCLUDES_V));
+                } catch (UnsupportedOperationException ex) {
+                    // Java 18-23 require -Djava.security.manager=allow,
+                    // and Java 24+ cannot install a SecurityManager
+                    // (JEP 486).
+                    Log.e("Ekstazi cannot collect file dependencies (" + Config.DEPENDENCIES_NIO_N
+                            + "): a SecurityManager cannot be installed on this JVM"
+                            + " (use -Djava.security.manager=allow on Java 18-23; not supported on Java 24+).");
+                }
             }
         }
     }

@@ -43,21 +43,16 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
 
     @Test
     public void testJupiterSelectsAffectedClasses() throws Exception {
-        EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
-        File a = new File(getTestDir(JUPITER), "src/main/java/p/A.java");
-        String original = read(a);
-        try {
-            executeCleanTestStep(JUPITER, 0, JUPITER_ALL);
-            executeCleanTestStep(JUPITER, 0, 0);
-            // Change A, which is used only by ATest.
-            write(a, original.replace("return 1;", "return 2;"));
-            executeCleanTestStep(JUPITER, 0, JUPITER_ATEST);
-            executeCleanTestStep(JUPITER, 0, 0);
-        } finally {
-            write(a, original);
-        }
-        // Reverting the change affects ATest again.
-        executeCleanTestStep(JUPITER, 0, JUPITER_ATEST);
+        checkSelectsAffectedClasses();
+    }
+
+    // Classes compiled for the Java version that runs the tests (e.g.,
+    // Java 25 class files), which have to be instrumented to collect
+    // dependencies.
+    @Test
+    public void testJupiterSelectsAffectedClassesWithRuntimeBytecode() throws Exception {
+        int javaVersion = getJavaMajorVersion();
+        checkSelectsAffectedClasses("-DjavaVersion=" + (javaVersion == 8 ? "1.8" : String.valueOf(javaVersion)));
     }
 
     @Test
@@ -128,6 +123,24 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     }
 
     // INTERNAL
+
+    private void checkSelectsAffectedClasses(String... options) throws Exception {
+        EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
+        File a = new File(getTestDir(JUPITER), "src/main/java/p/A.java");
+        String original = read(a);
+        try {
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, options);
+            executeCleanTestStep(JUPITER, 0, 0, options);
+            // Change A, which is used only by ATest.
+            write(a, original.replace("return 1;", "return 2;"));
+            executeCleanTestStep(JUPITER, 0, JUPITER_ATEST, options);
+            executeCleanTestStep(JUPITER, 0, 0, options);
+        } finally {
+            write(a, original);
+        }
+        // Reverting the change affects ATest again.
+        executeCleanTestStep(JUPITER, 0, JUPITER_ATEST, options);
+    }
 
     private static int getJavaMajorVersion() {
         String version = System.getProperty("java.specification.version");

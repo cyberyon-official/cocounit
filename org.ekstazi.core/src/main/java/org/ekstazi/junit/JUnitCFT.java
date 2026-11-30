@@ -21,12 +21,12 @@ import java.lang.instrument.IllegalClassFormatException;
 import java.security.ProtectionDomain;
 
 import org.ekstazi.agent.Instr;
-import org.ekstazi.asm.ClassReader;
-import org.ekstazi.asm.ClassVisitor;
-import org.ekstazi.asm.ClassWriter;
-import org.ekstazi.asm.Label;
-import org.ekstazi.asm.MethodVisitor;
-import org.ekstazi.asm.Opcodes;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * {@link ClassFileTransformer} to instrument JUnit to support collecting
