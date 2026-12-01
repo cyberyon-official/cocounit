@@ -19,6 +19,7 @@ package org.ekstazi.junit5;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.ekstazi.Config;
 import org.ekstazi.Ekstazi;
 import org.ekstazi.log.Log;
 import org.junit.platform.engine.FilterResult;
@@ -45,6 +46,9 @@ public class JUnit5AffectedFilter implements PostDiscoveryFilter {
     /** Result of checking if a test class is affected (per class) */
     private final Map<String, Boolean> mClassName2Affected = new ConcurrentHashMap<String, Boolean>();
 
+    /** Result of checking if a test (method) is affected (method-level selection) */
+    private final Map<String, Boolean> mTestName2Affected = new ConcurrentHashMap<String, Boolean>();
+
     @Override
     public FilterResult apply(TestDescriptor descriptor) {
         if (!JUnit5Support.isEnabled()) {
@@ -60,8 +64,24 @@ public class JUnit5AffectedFilter implements PostDiscoveryFilter {
                 isAffected = Ekstazi.inst().isClassAffected(className);
                 mClassName2Affected.put(className, isAffected);
             }
-            return isAffected ? FilterResult.included("Affected by changes")
-                    : FilterResult.excluded("Not affected by changes (Ekstazi)");
+            if (!isAffected) {
+                return FilterResult.excluded("Not affected by changes (Ekstazi)");
+            }
+            if (Config.JUNIT5_METHOD_SELECTION_V) {
+                String testName = JUnit5TestClasses.findTestName(descriptor);
+                if (testName != null) {
+                    String key = className + "." + testName;
+                    Boolean isTestAffected = mTestName2Affected.get(key);
+                    if (isTestAffected == null) {
+                        isTestAffected = Ekstazi.inst().isTestAffected(className, testName);
+                        mTestName2Affected.put(key, isTestAffected);
+                    }
+                    if (!isTestAffected) {
+                        return FilterResult.excluded("Test not affected by changes (Ekstazi)");
+                    }
+                }
+            }
+            return FilterResult.included("Affected by changes");
         } catch (Throwable ex) {
             Log.w("Ekstazi could not check if " + descriptor.getUniqueId() + " is affected: " + ex);
             return FilterResult.included("Ekstazi could not check if affected");
