@@ -150,6 +150,45 @@ public final class Ekstazi {
         }
     }
 
+    // TEST (METHOD) LEVEL (JUnit 5 method-level selection)
+
+    /**
+     * Returns true if the given test (method) of the given test class
+     * is affected, or forced to run (force.all, or force.failing if the
+     * class failed last time it was run).
+     */
+    public boolean isTestAffected(String className, String testName) {
+        if ((wasFailing(className) && mIsForcefailing) || mIsForceall) {
+            return true;
+        }
+        return mIsEnabled ? mDependencyAnalyzer.isTestAffected(className, testName) : true;
+    }
+
+    /**
+     * Saves the given dependencies of the given test (method).
+     */
+    public void saveTestDependencies(String className, String testName, String[] externalForms) {
+        if (mIsEnabled) {
+            mDependencyAnalyzer.saveTestDependencies(className, testName, externalForms);
+        }
+    }
+
+    /**
+     * Returns dependencies saved for the tests (methods) of the given class.
+     */
+    public String[] loadTestDependencyURLs(String className) {
+        return mIsEnabled ? mDependencyAnalyzer.loadTestDependencyURLs(className) : new String[0];
+    }
+
+    /**
+     * Removes dependencies saved for the tests (methods) of the given class.
+     */
+    public void removeTestDependencies(String className) {
+        if (mIsEnabled) {
+            mDependencyAnalyzer.removeTestDependencies(className);
+        }
+    }
+
     private void endClassCoverage(String className) {
         Log.d("End measuring coverage: " + className);
         if (mIsEnabled) {

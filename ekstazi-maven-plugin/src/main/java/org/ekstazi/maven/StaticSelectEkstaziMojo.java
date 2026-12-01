@@ -79,6 +79,17 @@ public class StaticSelectEkstaziMojo extends AbstractEkstaziMojo {
     private boolean forceall;
 
     /**
+     * Enable/disable (experimental) selection of test methods for JUnit
+     * 5+ (JUnit Platform) tests: affected test classes run only their
+     * affected test methods.  Ignored for JUnit 3 and 4 tests, which
+     * are always selected per test class.
+     *
+     * @since 5.4.0
+     */
+    @Parameter(property = "ekstazi.methodselection", defaultValue = "false")
+    private boolean methodselection;
+
+    /**
      * Additional arguments passed to Ekstazi.
      *
      * @since 4.5.1
@@ -92,6 +103,20 @@ public class StaticSelectEkstaziMojo extends AbstractEkstaziMojo {
 
     public boolean getForceall() {
         return forceall;
+    }
+
+    public boolean getMethodselection() {
+        return methodselection;
+    }
+
+    /**
+     * Returns the options for Ekstazi that correspond to the
+     * parameters of this mojo (except root directory and mode).
+     */
+    protected String getParameterOptions() {
+        return "force.all=" + getForceall() +
+            ",force.failing=" + getForcefailing() +
+            "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + getMethodselection();
     }
 
     public String getXargs() {
@@ -173,8 +198,7 @@ public class StaticSelectEkstaziMojo extends AbstractEkstaziMojo {
     private String prepareEkstaziOptions(URL agentJarURL, Config.AgentMode junitMode) throws URISyntaxException {
         String agentAbsolutePath = new File(agentJarURL.toURI().getSchemeSpecificPart()).getAbsolutePath();
         return "-javaagent:" + agentAbsolutePath + "=mode=" + junitMode +
-            ",force.all=" + getForceall() +
-            ",force.failing=" + getForcefailing() +
+            "," + getParameterOptions() +
             "," + getRootDirOption() +
             (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }

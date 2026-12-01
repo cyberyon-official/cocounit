@@ -31,4 +31,11 @@ public final class JUnitNames {
     /** Packages of the JUnit Platform and JUnit Jupiter (JUnit 5+) */
     public static final String JUNIT_PLATFORM_PACKAGE_VM = "org/junit/platform/";
     public static final String JUNIT_JUPITER_PACKAGE_VM = "org/junit/jupiter/";
+
+    /** Builder of discovery requests of the JUnit Platform launcher */
+    public static final String DISCOVERY_REQUEST_BUILDER_VM = "org/junit/platform/launcher/core/LauncherDiscoveryRequestBuilder";
+    public static final String DISCOVERY_REQUEST_BUILD_MNAME = "build";
+    public static final String DISCOVERY_REQUEST_BUILD_MDESC = "()Lorg/junit/platform/launcher/LauncherDiscoveryRequest;";
+    public static final String JUNIT5_SUPPORT_VM = "org/ekstazi/junit5/JUnit5Support";
+    public static final String BEFORE_DISCOVERY_REQUEST_BUILT_MNAME = "beforeDiscoveryRequestBuilt";
 }
