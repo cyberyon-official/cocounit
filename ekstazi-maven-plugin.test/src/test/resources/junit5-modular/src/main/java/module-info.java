@@ -1,0 +1,3 @@
+module p {
+    exports p;
+}

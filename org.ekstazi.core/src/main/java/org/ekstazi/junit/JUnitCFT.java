@@ -21,12 +21,12 @@ import java.lang.instrument.IllegalClassFormatException;
 import java.security.ProtectionDomain;
 
 import org.ekstazi.agent.Instr;
-import org.ekstazi.asm.ClassReader;
-import org.ekstazi.asm.ClassVisitor;
-import org.ekstazi.asm.ClassWriter;
-import org.ekstazi.asm.Label;
-import org.ekstazi.asm.MethodVisitor;
-import org.ekstazi.asm.Opcodes;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * {@link ClassFileTransformer} to instrument JUnit to support collecting
@@ -113,9 +113,46 @@ public class JUnitCFT implements ClassFileTransformer {
         }
     }
     
+    /**
+     * Inserts, at the beginning of LauncherDiscoveryRequestBuilder.build,
+     * an invocation of JUnit5Support.beforeDiscoveryRequestBuilt, which
+     * adds the Ekstazi post-discovery filter to the request when the
+     * JUnit Platform cannot register it with ServiceLoader (before 1.7).
+     */
+    private static class DiscoveryRequestBuilderClassVisitor extends ClassVisitor {
+
+        public DiscoveryRequestBuilderClassVisitor(ClassVisitor cv) {
+            super(Instr.ASM_API_VERSION, cv);
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+            MethodVisitor mv = cv.visitMethod(access, name, desc, signature, exceptions);
+            if (name.equals(JUnitNames.DISCOVERY_REQUEST_BUILD_MNAME)
+                    && desc.equals(JUnitNames.DISCOVERY_REQUEST_BUILD_MDESC)
+                    && (access & Opcodes.ACC_STATIC) == 0) {
+                mv = new MethodVisitor(Instr.ASM_API_VERSION, mv) {
+                    @Override
+                    public void visitCode() {
+                        super.visitCode();
+                        mv.visitVarInsn(Opcodes.ALOAD, 0);
+                        mv.visitMethodInsn(Opcodes.INVOKESTATIC, JUnitNames.JUNIT5_SUPPORT_VM,
+                                JUnitNames.BEFORE_DISCOVERY_REQUEST_BUILT_MNAME, "(Ljava/lang/Object;)V", false);
+                    }
+                };
+            }
+            return mv;
+        }
+    }
+
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
-        if (className.startsWith(JUnitNames.JUNIT_PLATFORM_PACKAGE_VM) ||
+        if (className.equals(JUnitNames.DISCOVERY_REQUEST_BUILDER_VM)) {
+            ClassReader classReader = new ClassReader(classfileBuffer);
+            ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
+            classReader.accept(new DiscoveryRequestBuilderClassVisitor(classWriter), 0);
+            return classWriter.toByteArray();
+        } else if (className.startsWith(JUnitNames.JUNIT_PLATFORM_PACKAGE_VM) ||
                 className.startsWith(JUnitNames.JUNIT_JUPITER_PACKAGE_VM)) {
             // JUnit Platform and Jupiter do not create JUnit 4 runners;
             // they are supported via org.ekstazi.junit5 (registered

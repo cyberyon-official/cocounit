@@ -17,8 +17,8 @@
 package org.ekstazi.instrument;
 
 import org.ekstazi.agent.Instr;
-import org.ekstazi.asm.MethodVisitor;
-import org.ekstazi.asm.Opcodes;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * Instrument System.runFinalization invocations to ensure that references to

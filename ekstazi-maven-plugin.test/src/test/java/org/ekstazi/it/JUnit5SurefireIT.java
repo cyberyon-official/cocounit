@@ -43,21 +43,16 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
 
     @Test
     public void testJupiterSelectsAffectedClasses() throws Exception {
-        EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
-        File a = new File(getTestDir(JUPITER), "src/main/java/p/A.java");
-        String original = read(a);
-        try {
-            executeCleanTestStep(JUPITER, 0, JUPITER_ALL);
-            executeCleanTestStep(JUPITER, 0, 0);
-            // Change A, which is used only by ATest.
-            write(a, original.replace("return 1;", "return 2;"));
-            executeCleanTestStep(JUPITER, 0, JUPITER_ATEST);
-            executeCleanTestStep(JUPITER, 0, 0);
-        } finally {
-            write(a, original);
-        }
-        // Reverting the change affects ATest again.
-        executeCleanTestStep(JUPITER, 0, JUPITER_ATEST);
+        checkSelectsAffectedClasses();
+    }
+
+    // Classes compiled for the Java version that runs the tests (e.g.,
+    // Java 25 class files), which have to be instrumented to collect
+    // dependencies.
+    @Test
+    public void testJupiterSelectsAffectedClassesWithRuntimeBytecode() throws Exception {
+        int javaVersion = getJavaMajorVersion();
+        checkSelectsAffectedClasses("-DjavaVersion=" + (javaVersion == 8 ? "1.8" : String.valueOf(javaVersion)));
     }
 
     @Test
@@ -84,6 +79,20 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         String[] options = { "-Dtest=ATest,BTest", "-Dsurefire.failIfNoSpecifiedTests=false" };
         EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
         executeCleanTestStep(JUPITER, 0, JUPITER_ALL, options);
+        executeCleanTestStep(JUPITER, 0, 0, options);
+    }
+
+    // Same with JUnit 5.3, which cannot register post-discovery filters
+    // with ServiceLoader (added in JUnit 5.7): Ekstazi adds its filter
+    // when the discovery request is built.
+    @Test
+    public void testJupiterExplicitTestsWithJUnit5_3() throws Exception {
+        String[] options = { "-DsurefireVersion=2.22.2", "-DjunitVersion=5.3.2", "-Dtest=ATest,BTest",
+                "-Dsurefire.failIfNoSpecifiedTests=false" };
+        EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
+        // Surefire 2.22 does not run the @Nested class of BTest when
+        // tests are given explicitly (-Dtest=BTest).
+        executeCleanTestStep(JUPITER, 0, JUPITER_ALL - 1, options);
         executeCleanTestStep(JUPITER, 0, 0, options);
     }
 
@@ -128,6 +137,24 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     }
 
     // INTERNAL
+
+    private void checkSelectsAffectedClasses(String... options) throws Exception {
+        EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
+        File a = new File(getTestDir(JUPITER), "src/main/java/p/A.java");
+        String original = read(a);
+        try {
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, options);
+            executeCleanTestStep(JUPITER, 0, 0, options);
+            // Change A, which is used only by ATest.
+            write(a, original.replace("return 1;", "return 2;"));
+            executeCleanTestStep(JUPITER, 0, JUPITER_ATEST, options);
+            executeCleanTestStep(JUPITER, 0, 0, options);
+        } finally {
+            write(a, original);
+        }
+        // Reverting the change affects ATest again.
+        executeCleanTestStep(JUPITER, 0, JUPITER_ATEST, options);
+    }
 
     private static int getJavaMajorVersion() {
         String version = System.getProperty("java.specification.version");
