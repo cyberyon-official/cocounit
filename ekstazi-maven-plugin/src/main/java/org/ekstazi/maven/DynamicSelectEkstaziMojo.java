@@ -97,8 +97,7 @@ public class DynamicSelectEkstaziMojo extends StaticSelectEkstaziMojo {
      * agent) are prepared when Surefire starts execution.
      */
     private String prepareEkstaziOptions() {
-        return "force.all=" + getForceall() +
-            ",force.failing=" + getForcefailing() +
+        return getParameterOptions() +
             "," + getRootDirOption() +
             (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }

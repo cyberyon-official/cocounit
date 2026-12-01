@@ -22,6 +22,7 @@ import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.TestSource;
 import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.support.descriptor.ClassSource;
+import org.junit.platform.engine.support.descriptor.MethodSource;
 
 /**
  * Maps JUnit Platform test descriptors to the test classes that
@@ -95,6 +96,48 @@ final class JUnit5TestClasses {
             current = current.getParent().orElse(null);
         }
         return className;
+    }
+
+    /**
+     * Returns the name of the test (for method-level selection) if the
+     * given source is a method, null otherwise.  The name identifies
+     * the method in its declaring class (which differs from the tracked
+     * class for @Nested classes and inherited methods), e.g.,
+     * "p.ATest#test(int,java.lang.String)".
+     */
+    static String getTestName(TestSource source) {
+        if (!(source instanceof MethodSource)) {
+            return null;
+        }
+        MethodSource methodSource = (MethodSource) source;
+        String parameterTypes = methodSource.getMethodParameterTypes();
+        return methodSource.getClassName() + "#" + methodSource.getMethodName() + "("
+                + (parameterTypes == null ? "" : parameterTypes.replace(" ", "")) + ")";
+    }
+
+    /**
+     * Returns the name of the outermost test (method) node that contains
+     * the given descriptor (or is the descriptor itself) inside its
+     * tracked test class, or null if there is no such node.  For
+     * example, invocations of a parameterized test belong to the test
+     * method.
+     */
+    static String findTestName(TestDescriptor descriptor) {
+        String testName = null;
+        TestDescriptor current = descriptor;
+        while (current != null) {
+            UniqueId uniqueId = current.getUniqueId();
+            if (getTrackedClassName(uniqueId, current.getSource().orElse(null)) != null) {
+                // Reached a test class (or a @Nested class).
+                return testName;
+            }
+            String currentTestName = getTestName(current.getSource().orElse(null));
+            if (currentTestName != null) {
+                testName = currentTestName;
+            }
+            current = current.getParent().orElse(null);
+        }
+        return null;
     }
 
     /**

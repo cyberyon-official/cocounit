@@ -125,6 +125,70 @@ public final class Ekstazi {
         }
     }
     
+    /**
+     * Same as {@link #beginClassCoverage(String)}, but dependencies
+     * collected so far are not cleaned; used when test classes run
+     * concurrently (each class then gets all dependencies collected
+     * in the JVM until it finishes).
+     */
+    public void beginClassCoverageKeepingCollected(String className) {
+        Log.d("Begin measuring coverage (keeping collected): ", className);
+        if (mIsEnabled) {
+            mDependencyAnalyzer.beginClassCoverage(className, false);
+        }
+    }
+
+    /**
+     * Same as {@link #endClassCoverage(String, boolean)}, but collected
+     * dependencies are not cleaned after they are saved.
+     */
+    public void endClassCoverageKeepingCollected(String className, boolean isFailOrError) {
+        recordOutcome(className, isFailOrError);
+        Log.d("End measuring coverage (keeping collected): " + className);
+        if (mIsEnabled) {
+            mDependencyAnalyzer.endClassCoverage(className, false);
+        }
+    }
+
+    // TEST (METHOD) LEVEL (JUnit 5 method-level selection)
+
+    /**
+     * Returns true if the given test (method) of the given test class
+     * is affected, or forced to run (force.all, or force.failing if the
+     * class failed last time it was run).
+     */
+    public boolean isTestAffected(String className, String testName) {
+        if ((wasFailing(className) && mIsForcefailing) || mIsForceall) {
+            return true;
+        }
+        return mIsEnabled ? mDependencyAnalyzer.isTestAffected(className, testName) : true;
+    }
+
+    /**
+     * Saves the given dependencies of the given test (method).
+     */
+    public void saveTestDependencies(String className, String testName, String[] externalForms) {
+        if (mIsEnabled) {
+            mDependencyAnalyzer.saveTestDependencies(className, testName, externalForms);
+        }
+    }
+
+    /**
+     * Returns dependencies saved for the tests (methods) of the given class.
+     */
+    public String[] loadTestDependencyURLs(String className) {
+        return mIsEnabled ? mDependencyAnalyzer.loadTestDependencyURLs(className) : new String[0];
+    }
+
+    /**
+     * Removes dependencies saved for the tests (methods) of the given class.
+     */
+    public void removeTestDependencies(String className) {
+        if (mIsEnabled) {
+            mDependencyAnalyzer.removeTestDependencies(className);
+        }
+    }
+
     private void endClassCoverage(String className) {
         Log.d("End measuring coverage: " + className);
         if (mIsEnabled) {
@@ -142,6 +206,14 @@ public final class Ekstazi {
      * Saves info about the results of running the given test class.
      */
     public void endClassCoverage(String className, boolean isFailOrError) {
+        recordOutcome(className, isFailOrError);
+        endClassCoverage(className);
+    }
+
+    /**
+     * Records if the given test class failed (to support force.failing).
+     */
+    private void recordOutcome(String className, boolean isFailOrError) {
         File testResultsDir = new File(Config.ROOT_DIR_V, Names.TEST_RESULTS_DIR_NAME);
         File outcomeFile = new File(testResultsDir, className);
         if (isFailOrError) {
@@ -155,7 +227,6 @@ public final class Ekstazi {
         } else {
             outcomeFile.delete();
         }
-        endClassCoverage(className);
     }
 
     // INTERNAL
