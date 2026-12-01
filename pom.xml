@@ -2,20 +2,20 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>pro.cyberyon.cocolean</groupId>
-  <artifactId>cocolean-parent</artifactId>
-  <version>1.0.0-SNAPSHOT</version> <!-- CocoleanVersion -->
+  <groupId>pro.cyberyon.cocounit</groupId>
+  <artifactId>cocounit-parent</artifactId>
+  <version>1.0.0-SNAPSHOT</version> <!-- CocounitVersion -->
   <packaging>pom</packaging>
 
   <name>${project.groupId}:${project.artifactId}</name>
-  <url>https://github.com/cyberyon-official/cocolean</url>
+  <url>https://github.com/cyberyon-official/cocounit</url>
 
-  <description>Cocolean: Regression testing tool for Java - parent project</description>
+  <description>Cocounit: Regression testing tool for Java - parent project</description>
   
   <scm>
-    <url>https://github.com/cyberyon-official/cocolean</url>
-    <connection>scm:git:git@github.com:cyberyon-official/cocolean.git</connection>
-    <developerConnection>scm:git:git@github.com:cyberyon-official/cocolean.git</developerConnection>
+    <url>https://github.com/cyberyon-official/cocounit</url>
+    <connection>scm:git:git@github.com:cyberyon-official/cocounit.git</connection>
+    <developerConnection>scm:git:git@github.com:cyberyon-official/cocounit.git</developerConnection>
   </scm>
 
   <licenses>
@@ -41,7 +41,7 @@
   </developers>
 
   <!-- Authors of Ekstazi (https://github.com/gliga/ekstazi), which
-       Cocolean is a fork of. -->
+       Cocounit is a fork of. -->
   <contributors>
     <contributor>
       <name>Milos Gligoric</name>
@@ -72,10 +72,10 @@
   </distributionManagement>
 
   <modules>
-    <module>cocolean-maven-plugin</module>
-    <module>cocolean-core</module>
-    <module>cocolean-maven-plugin-it</module>
-    <module>cocolean-core-it</module>
+    <module>cocounit-maven-plugin</module>
+    <module>cocounit-core</module>
+    <module>cocounit-maven-plugin-it</module>
+    <module>cocounit-core-it</module>
   </modules>
 
   <properties>

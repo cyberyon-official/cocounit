@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="cocolean.jpg" alt="Cocolean — Select. Optimize. Build." width="320">
+  <img src="cocounit.jpg" alt="Cocounit — Select. Optimize. Build." width="320">
 </p>
 
-Cocolean
+Cocounit
 ========
 
-Cocolean speeds up Java builds with **Regression Test Selection
+Cocounit speeds up Java builds with **Regression Test Selection
 (RTS)**: it records which classes and files each test class depends
 on, and after a change it only runs the tests that may be affected.
 It integrates with Maven (Surefire and Failsafe) and supports JUnit 3,
 4, 5, and 6.
 
-Cocolean is a fork of [Ekstazi](https://github.com/gliga/ekstazi) by
+Cocounit is a fork of [Ekstazi](https://github.com/gliga/ekstazi) by
 Milos Gligoric, Lamyaa Eloussi, and Darko Marinov (see
 [Credits](#credits)).  It adds support for JUnit 5/6 (JUnit Platform),
 Surefire 3.x, and class files of recent Java versions (tested up to
@@ -25,12 +25,12 @@ affected by the changes.
 
 ```xml
 <plugin>
-  <groupId>pro.cyberyon.cocolean</groupId>
-  <artifactId>cocolean-maven-plugin</artifactId>
-  <version>${cocoleanVersion}</version>
+  <groupId>pro.cyberyon.cocounit</groupId>
+  <artifactId>cocounit-maven-plugin</artifactId>
+  <version>${cocounitVersion}</version>
   <executions>
     <execution>
-      <id>cocolean</id>
+      <id>cocounit</id>
       <goals><goal>select</goal></goals>
     </execution>
   </executions>
@@ -42,23 +42,23 @@ affected by the changes.
 </plugin>
 ```
 
-Dependencies are stored in the `.cocolean` directory of each module.
+Dependencies are stored in the `.cocounit` directory of each module.
 
 | Parameter (property) | Default | Description |
 | -------------------- | ------- | ----------- |
-| `skipme` (`cocolean.skipme`) | `false` | Do not use Cocolean (run tests normally). |
-| `forceall` (`cocolean.forceall`) | `false` | Run all tests (dependencies are still collected). |
-| `forcefailing` (`cocolean.forcefailing`) | `false` | Also run tests that failed last time, even if not affected. |
-| `methodselection` (`cocolean.methodselection`) | `false` | Experimental: select JUnit 5+ test methods (see below). |
-| `parentdir` (`cocolean.parentdir`) | `${basedir}` | Parent of the `.cocolean` directory. |
-| `xargs` (`cocolean.xargs`) | | Additional options for the Cocolean agent. |
+| `skipme` (`cocounit.skipme`) | `false` | Do not use Cocounit (run tests normally). |
+| `forceall` (`cocounit.forceall`) | `false` | Run all tests (dependencies are still collected). |
+| `forcefailing` (`cocounit.forcefailing`) | `false` | Also run tests that failed last time, even if not affected. |
+| `methodselection` (`cocounit.methodselection`) | `false` | Experimental: select JUnit 5+ test methods (see below). |
+| `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory. |
+| `xargs` (`cocounit.xargs`) | | Additional options for the Cocounit agent. |
 
-`mvn cocolean:clean` removes the collected dependencies (all tests run
+`mvn cocounit:clean` removes the collected dependencies (all tests run
 next time).
 
 ### Java
 
-On Java 11+, Cocolean attaches its agent to the Maven JVM, which
+On Java 11+, Cocounit attaches its agent to the Maven JVM, which
 requires:
 
 ```
@@ -69,8 +69,8 @@ The `dependencies.nio` option (file dependencies) installs a
 SecurityManager: on Java 18 to 23 add `-Djava.security.manager=allow`;
 it is not available from Java 24 (JEP 486).
 
-Cocolean instruments class files up to the newest version supported by
-the ASM release it embeds (`asm.version` in `cocolean-core/pom.xml`).
+Cocounit instruments class files up to the newest version supported by
+the ASM release it embeds (`asm.version` in `cocounit-core/pom.xml`).
 Classes that cannot be instrumented are considered dependencies of all
 tests run after they are loaded, so tests are never skipped because of
 them.
@@ -81,11 +81,11 @@ Tests run on the JUnit Platform (JUnit Jupiter 5.x and 6.x) are
 supported with the Surefire JUnit Platform provider (Surefire 2.22.0
 or newer, including 3.x).  No extra configuration is needed.
 
-The Cocolean agent jar registers (via `ServiceLoader`) a
+The Cocounit agent jar registers (via `ServiceLoader`) a
 `TestExecutionListener`, which collects the dependencies of each test
 class, and a `PostDiscoveryFilter`, which removes the test classes
 that are not affected by the changes (non-affected classes are also
-excluded by Surefire).  Both are inactive unless the Cocolean agent is
+excluded by Surefire).  Both are inactive unless the Cocounit agent is
 running.
 
 * Selection is done per test class; `@Nested` classes are part of
@@ -96,28 +96,28 @@ running.
   JUnit 4 support; classes in a `@Suite` are tracked individually.
 * The `PostDiscoveryFilter` matters when Surefire excludes are
   ignored (e.g., with `-Dtest=...`).  JUnit 5.7+ registers it via
-  `ServiceLoader`; for older versions, Cocolean adds it to the
+  `ServiceLoader`; for older versions, Cocounit adds it to the
   discovery request when the request is built.
 * Dependencies are collected per JVM, so they cannot be attributed
   precisely to test classes that run concurrently.  When Jupiter
   parallel execution is enabled (or a class starts while another is
-  running), Cocolean switches to a safe mode: each test class gets all
+  running), Cocounit switches to a safe mode: each test class gets all
   dependencies collected in the JVM until it finishes, so no affected
   test is skipped, but fewer tests are skipped.  To run test classes
   in parallel with precise selection, fork JVMs instead (Surefire
   `forkCount`).
 * Test classes have to be loaded by the system class loader, so
-  Cocolean sets Surefire `useSystemClassLoader` to `true` (with a
+  Cocounit sets Surefire `useSystemClassLoader` to `true` (with a
   warning) if it is `false`.  Projects with a `module-info.java` (run
   on the module path by Surefire 3.x) are supported.
 
 #### Method-level selection (experimental)
 
-For JUnit 5+ tests, Cocolean can also select test methods: affected
+For JUnit 5+ tests, Cocounit can also select test methods: affected
 test classes are still selected as a whole (e.g., by Surefire), and
 only their affected test methods are run.  Enable it with
 `<methodselection>true</methodselection>` in the plugin configuration
-or `-Dcocolean.methodselection=true`.
+or `-Dcocounit.methodselection=true`.
 
 The dependencies of a test method include those of its class collected
 outside of test methods (e.g., `@BeforeAll`), so a change to the test
@@ -130,10 +130,10 @@ selected per class.
 
 | Module | Description |
 | ------ | ----------- |
-| `cocolean-core` | Agent, instrumentation, dependency storage, and JUnit integrations (the jar is also the Java agent). |
-| `cocolean-maven-plugin` | Maven plugin (`cocolean:select`, ...). |
-| `cocolean-core-it` | Integration tests of the core (runs JUnit directly with the agent). |
-| `cocolean-maven-plugin-it` | Integration tests of the Maven plugin (runs Maven on test projects). |
+| `cocounit-core` | Agent, instrumentation, dependency storage, and JUnit integrations (the jar is also the Java agent). |
+| `cocounit-maven-plugin` | Maven plugin (`cocounit:select`, ...). |
+| `cocounit-core-it` | Integration tests of the core (runs JUnit directly with the agent). |
+| `cocounit-maven-plugin-it` | Integration tests of the Maven plugin (runs Maven on test projects). |
 
 ## Developing
 
@@ -153,14 +153,14 @@ JUnit 5/6.
 
 ## Credits
 
-Cocolean is a fork of [Ekstazi](https://github.com/gliga/ekstazi),
+Cocounit is a fork of [Ekstazi](https://github.com/gliga/ekstazi),
 created by Milos Gligoric, Lamyaa Eloussi, and Darko Marinov, and
 distributed under the Apache License 2.0 (see `LICENSE.txt` and
 `NOTICE`).
 
 The technique is described in the following
 [paper](https://users.ece.utexas.edu/~gligoric/papers/GligoricETAL15Ekstazi.pdf),
-which should be cited if Cocolean is used in research:
+which should be cited if Cocounit is used in research:
 
 ```bibtex
 @inproceedings{GligoricETAL15Ekstazi,

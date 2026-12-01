@@ -2,7 +2,7 @@
 *~
 *.class
 target/
-.cocolean/
+.cocounit/
 
 # Private settings.
 settings.xml

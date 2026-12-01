@@ -1,6 +1,0 @@
-Manifest-Version: 1.0
-Agent-Class: pro.cyberyon.cocolean.agent.CocoleanAgent
-Can-Redefine-Classes: true
-Can-Retransform-Classes: true
-Premain-Class: pro.cyberyon.cocolean.agent.CocoleanAgent
-Built-By: Cyberyon
