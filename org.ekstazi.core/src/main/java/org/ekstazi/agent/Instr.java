@@ -16,8 +16,11 @@
 
 package org.ekstazi.agent;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+
 import org.ekstazi.Names;
-import org.ekstazi.asm.Opcodes;
+import org.objectweb.asm.Opcodes;
 
 /**
  * List of commonly used constants.
@@ -26,6 +29,14 @@ public final class Instr {
 
     /** Used ASM API */
     public static final int ASM_API_VERSION = Opcodes.ASM9;
+
+    /**
+     * Newest class file (major) version that can be instrumented,
+     * i.e., the newest version known by the ASM version that is used
+     * (e.g., 69 for Java 25).  Derived from ASM so that updating ASM
+     * is enough to support new Java versions.
+     */
+    public static final int MAX_SUPPORTED_CLASS_VERSION = findMaxSupportedClassVersion();
     
     /** Method descriptors */
     public static final String STRING_Z_CLASS_DESC = "(Ljava/lang/String;Z)Ljava/lang/Class;";
@@ -81,4 +92,24 @@ public final class Instr {
     /** String.startsWith method */
     public static final String STARTS_WITH_MNAME = "startsWith";
     public static final String STARTS_WITH_MDESC = "(Ljava/lang/String;)Z";
+
+    /**
+     * Returns the highest major version among the Opcodes.V* constants
+     * (e.g., V1_8, V21, V25) of ASM.
+     */
+    private static int findMaxSupportedClassVersion() {
+        // Java 8 is always supported.
+        int max = Opcodes.V1_8;
+        for (Field field : Opcodes.class.getFields()) {
+            if (field.getType() == int.class && Modifier.isStatic(field.getModifiers())
+                    && field.getName().matches("V(1_)?\\d+")) {
+                try {
+                    max = Math.max(max, field.getInt(null) & 0xFFFF);
+                } catch (IllegalAccessException ex) {
+                    // Ignore (constants are public).
+                }
+            }
+        }
+        return max;
+    }
 }

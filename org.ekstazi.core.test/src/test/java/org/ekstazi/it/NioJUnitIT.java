@@ -19,6 +19,7 @@ package org.ekstazi.it;
 import java.util.Set;
 
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Test;
 
 import org.ekstazi.Config;
@@ -28,11 +29,19 @@ public class NioJUnitIT extends AbstractJUnitIT {
 
     @Test
     public void testNiofilesread() throws Exception {
+        // File dependencies are collected with a SecurityManager, which
+        // cannot be installed on Java 24+ (JEP 486).
+        Assume.assumeTrue(getJavaMajorVersion() < 24);
         String testName = "niofilesread";
         EkstaziPaths.removeEkstaziDirectories(getClass(), testName);
 
         int expectedNumOfTests = 1;
         javacJUnit(testName, expectedNumOfTests, "CTest.java", "C1.java", Config.DEPENDENCIES_NIO_N + "=" + true);
         Assert.assertTrue(dependencyExists(testName, "CTest.clz", "README.txt"));
+    }
+
+    private static int getJavaMajorVersion() {
+        String version = System.getProperty("java.specification.version");
+        return Integer.parseInt(version.startsWith("1.") ? version.substring(2) : version);
     }
 }

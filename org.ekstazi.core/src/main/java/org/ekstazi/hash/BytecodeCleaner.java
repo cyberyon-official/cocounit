@@ -22,15 +22,15 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-import org.ekstazi.asm.AnnotationVisitor;
-import org.ekstazi.asm.ClassReader;
-import org.ekstazi.asm.ClassVisitor;
-import org.ekstazi.asm.FieldVisitor;
-import org.ekstazi.asm.Handle;
-import org.ekstazi.asm.Label;
-import org.ekstazi.asm.MethodVisitor;
-import org.ekstazi.asm.Opcodes;
-import org.ekstazi.asm.Type;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.ekstazi.util.FileUtil;
 
 /**

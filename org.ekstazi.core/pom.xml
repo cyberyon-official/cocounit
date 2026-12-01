@@ -19,9 +19,21 @@
          against it to make sure that only APIs available in all
          JUnit Platform (JUnit 5+) versions are used. -->
     <junit.platform.min.version>1.0.0</junit.platform.min.version>
+    <!-- ASM is shaded (relocated to org.ekstazi.asm) into the core
+         jar, which is also the agent jar; the ASM version defines the
+         newest class file version that Ekstazi can instrument. -->
+    <asm.version>9.11.1</asm.version>
   </properties>
 
   <dependencies>
+    <dependency>
+      <groupId>org.ow2.asm</groupId>
+      <artifactId>asm</artifactId>
+      <version>${asm.version}</version>
+      <!-- Included (relocated) in the jar; not needed by users. -->
+      <optional>true</optional>
+    </dependency>
+
     <!-- JUnit Platform (JUnit 5+) support; provided by the project
          under test at runtime. -->
     <dependency>
@@ -44,6 +56,43 @@
             <addMavenDescriptor>false</addMavenDescriptor>
           </archive>
         </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <artifactSet>
+                <includes>
+                  <include>org.ow2.asm:asm</include>
+                </includes>
+              </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>org.objectweb.asm</pattern>
+                  <shadedPattern>org.ekstazi.asm</shadedPattern>
+                </relocation>
+              </relocations>
+              <filters>
+                <filter>
+                  <artifact>org.ow2.asm:asm</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/**</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+              <dependencyReducedPomLocation>${project.build.directory}/dependency-reduced-pom.xml</dependencyReducedPomLocation>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>

@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        java: [ '8', '11', '17', '21' ]
+        java: [ '8', '11', '17', '21', '25' ]
     steps:
       - uses: actions/checkout@v4
 
@@ -36,7 +36,9 @@ jobs:
           case "${{ matrix.java }}" in
             8) ;;
             11|17) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ;;
-            *) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow" ;;
+            21) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow" ;;
+            # No SecurityManager on Java 24+ (JEP 486).
+            *) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ;;
           esac
           mvn -B -V -ntp install
 

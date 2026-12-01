@@ -36,6 +36,7 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
     private static final String EXCLUDES_FIELD = "excludes";
     private static final String PARALLEL_FIELD = "parallel";
     private static final String FORK_MODE_FIELD = "forkMode";
+    private static final String USE_SYSTEM_CLASS_LOADER_FIELD = "useSystemClassLoader";
 
     // Used to check Surefire version (2.7 or higher).
     @SuppressWarnings("unused")
@@ -76,6 +77,8 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
             updateExcludes(mojo);
             // Update parallel.
             updateParallel(mojo);
+            // Update useSystemClassLoader.
+            updateUseSystemClassLoader(mojo);
         } catch (Exception ex) {
             // This exception should not happen in theory.
             throwMojoExecutionException(mojo, "Unsupported surefire version", ex);
@@ -206,6 +209,25 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
             // "parallel" was introduced in Surefire 2.2, so the field
             // may not exist, but we do not fail because default is
             // sequential execution.
+        }
+    }
+
+    /**
+     * Sets useSystemClassLoader parameter to true if it is false and
+     * prints a warning.  With false, Surefire loads tests with an
+     * isolated class loader that does not see the classes of the
+     * Ekstazi agent (on the system class path), so Ekstazi could not
+     * collect dependencies (JUnit 5) or would break tests (JUnit 4).
+     */
+    private static void updateUseSystemClassLoader(Object mojo) throws Exception {
+        try {
+            Object useSystemClassLoader = getField(USE_SYSTEM_CLASS_LOADER_FIELD, mojo);
+            if (Boolean.FALSE.equals(useSystemClassLoader)) {
+                warn(mojo, "Ekstazi requires the system class loader.  Parameter useSystemClassLoader will be set to true for this run.");
+                setField(USE_SYSTEM_CLASS_LOADER_FIELD, mojo, Boolean.TRUE);
+            }
+        } catch (NoSuchFieldException ex) {
+            // "useSystemClassLoader" was introduced in Surefire 2.3.
         }
     }
 
