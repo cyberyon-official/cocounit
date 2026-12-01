@@ -82,6 +82,20 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         executeCleanTestStep(JUPITER, 0, 0, options);
     }
 
+    // Same with JUnit 5.3, which cannot register post-discovery filters
+    // with ServiceLoader (added in JUnit 5.7): Ekstazi adds its filter
+    // when the discovery request is built.
+    @Test
+    public void testJupiterExplicitTestsWithJUnit5_3() throws Exception {
+        String[] options = { "-DsurefireVersion=2.22.2", "-DjunitVersion=5.3.2", "-Dtest=ATest,BTest",
+                "-Dsurefire.failIfNoSpecifiedTests=false" };
+        EkstaziPaths.removeEkstaziDirectories(getClass(), JUPITER);
+        // Surefire 2.22 does not run the @Nested class of BTest when
+        // tests are given explicitly (-Dtest=BTest).
+        executeCleanTestStep(JUPITER, 0, JUPITER_ALL - 1, options);
+        executeCleanTestStep(JUPITER, 0, 0, options);
+    }
+
     // Surefire 2.22 and JUnit 5.3 (post-discovery filters cannot be
     // registered with ServiceLoader before JUnit 5.7).
     @Test

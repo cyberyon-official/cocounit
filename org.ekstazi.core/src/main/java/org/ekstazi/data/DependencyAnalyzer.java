@@ -17,16 +17,19 @@
 package org.ekstazi.data;
 
 import java.io.File;
+import java.io.FileFilter;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
 
 import org.ekstazi.Config;
+import org.ekstazi.Names;
 import org.ekstazi.hash.Hasher;
 import org.ekstazi.log.Log;
 import org.ekstazi.monitor.CoverageMonitor;
@@ -109,12 +112,22 @@ public final class DependencyAnalyzer {
      *            Tag used to identify this coverage measure.
      */
     public synchronized void beginClassCoverage(String className) {
+        beginClassCoverage(className, true);
+    }
+
+    /**
+     * Same as {@link #beginClassCoverage(String)}, but the dependencies
+     * collected so far are kept (not cleaned) if isCleanCollected is
+     * false; used when several test classes run concurrently, in which
+     * case each class gets all dependencies collected in the JVM.
+     */
+    public synchronized void beginClassCoverage(String className, boolean isCleanCollected) {
         if (isOnMustRunList(className)) {
             return;
         }
         // Note that we do not record affected outcome is already recorded
         // when checked if class is affected.
-        beginCoverage(className, CLASS_EXT, false);
+        beginCoverage(className, CLASS_EXT, false, isCleanCollected);
     }
 
     /**
@@ -126,10 +139,19 @@ public final class DependencyAnalyzer {
      *            Tag used to identify this coverage measure.
      */
     public synchronized void endClassCoverage(String className) {
+        endClassCoverage(className, true);
+    }
+
+    /**
+     * Same as {@link #endClassCoverage(String)}, but the collected
+     * dependencies are kept (not cleaned) after they are saved if
+     * isCleanCollected is false.
+     */
+    public synchronized void endClassCoverage(String className, boolean isCleanCollected) {
         if (isOnMustRunList(className)) {
             return;
         }
-        endCoverage(className, CLASS_EXT);
+        endCoverage(className, CLASS_EXT, isCleanCollected);
     }
     
     /**
@@ -151,6 +173,74 @@ public final class DependencyAnalyzer {
         isAffected = isAffected(regData);
         recordTestAffectedOutcome(fullMethodName, isAffected);
         return isAffected;
+    }
+
+    // TEST (METHOD) LEVEL; used for JUnit 5 method-level selection.
+    // Dependencies of tests are stored in a subdirectory of the root
+    // directory (so that tools that find non-affected classes from the
+    // root directory are not impacted), one file per test, named
+    // className.testName.
+
+    /**
+     * Saves the given dependencies (URLs) of the given test.
+     */
+    public synchronized void saveTestDependencies(String className, String testName, String[] externalForms) {
+        File testsDir = getTestsDir();
+        testsDir.mkdirs();
+        Map<String, String> hashes = mHasher.hashExternalForms(externalForms);
+        Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
+        for (Entry<String, String> entry : hashes.entrySet()) {
+            regData.add(new RegData(entry.getKey(), entry.getValue()));
+        }
+        mStorer.save(testsDir.getAbsolutePath(), className, testName, regData);
+    }
+
+    /**
+     * Returns true if the given test is affected, i.e., its
+     * dependencies are not known or any of them changed.
+     */
+    public synchronized boolean isTestAffected(String className, String testName) {
+        Set<RegData> regData = mStorer.load(getTestsDir().getAbsolutePath(), className, testName);
+        return isAffected(regData);
+    }
+
+    /**
+     * Returns the URLs of the dependencies of all tests of the given
+     * class (for which dependencies were saved).
+     */
+    public synchronized String[] loadTestDependencyURLs(String className) {
+        Set<String> externalForms = new HashSet<String>();
+        for (File file : listTestFiles(className)) {
+            Set<RegData> regData = mStorer.load(file.getParent(), file.getName());
+            if (regData != null) {
+                for (RegData datum : regData) {
+                    externalForms.add(datum.getURLExternalForm());
+                }
+            }
+        }
+        return externalForms.toArray(new String[externalForms.size()]);
+    }
+
+    /**
+     * Removes the dependencies of all tests of the given class.
+     */
+    public synchronized void removeTestDependencies(String className) {
+        for (File file : listTestFiles(className)) {
+            file.delete();
+        }
+    }
+
+    private File getTestsDir() {
+        return new File(new File(mRootDir), Names.JUNIT5_TESTS_DIR_NAME);
+    }
+
+    private File[] listTestFiles(final String className) {
+        File[] files = getTestsDir().listFiles(new FileFilter() {
+            public boolean accept(File file) {
+                return file.isFile() && file.getName().startsWith(className + ".");
+            }
+        });
+        return files == null ? new File[0] : files;
     }
 
     // INTERNAL
@@ -176,11 +266,18 @@ public final class DependencyAnalyzer {
     }
 
     private boolean beginCoverage(String className, String methodName, boolean isRecordAffectedOutcome) {
+        return beginCoverage(className, methodName, isRecordAffectedOutcome, true);
+    }
+
+    private boolean beginCoverage(String className, String methodName, boolean isRecordAffectedOutcome,
+            boolean isCleanCollected) {
         // Fully qualified method name.
         String fullMethodName = className + "." + methodName;
 
         // Clean previously collected coverage.
-        CoverageMonitor.clean();
+        if (isCleanCollected) {
+            CoverageMonitor.clean();
+        }
 
         // Check if test is included (note that we do not record info).
         if (!isIncluded(fullMethodName)) {
@@ -268,6 +365,10 @@ public final class DependencyAnalyzer {
     }
     
     private void endCoverage(String className, String methodName) {
+        endCoverage(className, methodName, true);
+    }
+
+    private void endCoverage(String className, String methodName, boolean isCleanCollected) {
         Map<String, String> hashes = mHasher.hashExternalForms(CoverageMonitor.getURLs());
         Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
         for (Entry<String, String> entry : hashes.entrySet()) {
@@ -275,7 +376,9 @@ public final class DependencyAnalyzer {
         }
         mStorer.save(mRootDir, className, methodName, regData);
         // Clean monitor after the test finished the execution
-        CoverageMonitor.clean();
+        if (isCleanCollected) {
+            CoverageMonitor.clean();
+        }
     }
 
     /**

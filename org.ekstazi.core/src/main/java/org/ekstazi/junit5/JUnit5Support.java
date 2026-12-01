@@ -16,9 +16,16 @@
 
 package org.ekstazi.junit5;
 
+import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
+import org.ekstazi.log.Log;
 import org.ekstazi.monitor.CoverageMonitor;
 
 /**
@@ -44,6 +51,24 @@ public final class JUnit5Support {
     /** Flag set by the agent when started in one of the JUnit modes */
     private static volatile boolean sEnabled = false;
 
+    /** Class of the JUnit Platform launcher configuration */
+    private static final String LAUNCHER_CONFIG_BIN = "org.junit.platform.launcher.core.LauncherConfig";
+
+    /** Method of LauncherConfig added in JUnit Platform 1.7 */
+    private static final String POST_DISCOVERY_FILTER_AUTO_REGISTRATION_MNAME = "isPostDiscoveryFilterAutoRegistrationEnabled";
+
+    /** Filter interface of the JUnit Platform */
+    private static final String FILTER_BIN = "org.junit.platform.engine.Filter";
+
+    /** Name of the Ekstazi post-discovery filter */
+    private static final String AFFECTED_FILTER_BIN = "org.ekstazi.junit5.JUnit5AffectedFilter";
+
+    /** Discovery request builders to which the filter was added */
+    private static final Set<Object> sBuildersWithFilter = Collections.newSetFromMap(new WeakHashMap<Object, Boolean>());
+
+    /** Per class loader: true if post-discovery filters are registered via ServiceLoader */
+    private static final Map<ClassLoader, Boolean> sIsFilterAutoRegistered = new ConcurrentHashMap<ClassLoader, Boolean>();
+
     private JUnit5Support() {
     }
 
@@ -61,6 +86,63 @@ public final class JUnit5Support {
      */
     public static boolean isEnabled() {
         return sEnabled;
+    }
+
+    /**
+     * Invoked (from instrumented code) when a JUnit Platform discovery
+     * request is about to be built by LauncherDiscoveryRequestBuilder
+     * (which is how build tools create requests).  JUnit Platform 1.7+
+     * registers {@link JUnit5AffectedFilter} via ServiceLoader; for
+     * older versions, the filter is added to the request here so that
+     * non-affected test classes are also skipped when they are not
+     * excluded by the build tool (e.g., Surefire with -Dtest).
+     *
+     * @param builder
+     *            LauncherDiscoveryRequestBuilder
+     */
+    public static void beforeDiscoveryRequestBuilt(Object builder) {
+        if (!isEnabled() || builder == null) {
+            return;
+        }
+        try {
+            ClassLoader loader = builder.getClass().getClassLoader();
+            if (isPostDiscoveryFilterAutoRegistered(loader)) {
+                return;
+            }
+            synchronized (sBuildersWithFilter) {
+                if (!sBuildersWithFilter.add(builder)) {
+                    // build() invoked again on the same builder.
+                    return;
+                }
+            }
+            Object filter = Class.forName(AFFECTED_FILTER_BIN).newInstance();
+            Class<?> filterInterface = Class.forName(FILTER_BIN, false, loader);
+            Object filters = Array.newInstance(filterInterface, 1);
+            Array.set(filters, 0, filter);
+            builder.getClass().getMethod("filters", filters.getClass()).invoke(builder, filters);
+        } catch (Throwable ex) {
+            Log.w("Ekstazi could not add its post-discovery filter: " + ex);
+        }
+    }
+
+    /**
+     * Returns true if the JUnit Platform loaded by the given class
+     * loader registers post-discovery filters via ServiceLoader (since
+     * JUnit Platform 1.7).
+     */
+    private static boolean isPostDiscoveryFilterAutoRegistered(ClassLoader loader) {
+        ClassLoader key = loader == null ? ClassLoader.getSystemClassLoader() : loader;
+        Boolean isAutoRegistered = sIsFilterAutoRegistered.get(key);
+        if (isAutoRegistered == null) {
+            try {
+                Class.forName(LAUNCHER_CONFIG_BIN, false, loader).getMethod(POST_DISCOVERY_FILTER_AUTO_REGISTRATION_MNAME);
+                isAutoRegistered = true;
+            } catch (Throwable ex) {
+                isAutoRegistered = false;
+            }
+            sIsFilterAutoRegistered.put(key, isAutoRegistered);
+        }
+        return isAutoRegistered;
     }
 
     /**
