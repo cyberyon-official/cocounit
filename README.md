@@ -16,7 +16,9 @@ JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true -Djava.security.manager=all
 ```
 
 (`-Djdk.attach.allowAttachSelf=true` is required from Java 11 and
-`-Djava.security.manager=allow` is required from Java 21.)
+`-Djava.security.manager=allow` is required on Java 21 to 23; it must
+not be used from Java 24, which cannot run a SecurityManager, and the
+test of the `dependencies.nio` option is then skipped.)
 
 Building Ekstazi targets Java 8 bytecode specification. The following
 Java versions were used successfully to build Ekstazi code.
@@ -44,10 +46,18 @@ setting an extra option on command line:
 ```
 JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" mvn ...
 ```
-You need an extra option for Java 21:
+You need an extra option for Java 21 to 23 if you use the
+`dependencies.nio` option (file dependencies are collected with a
+SecurityManager, so this option is not available from Java 24):
 ```
 JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow" mvn ...
 ```
+
+Ekstazi instruments class files up to the newest version supported by
+the ASM release it embeds (`asm.version` in `org.ekstazi.core/pom.xml`;
+updating ASM is enough to support a new Java version).  Classes that cannot be
+instrumented are considered dependencies of all tests run after they
+are loaded, so tests are never skipped because of them.
 
 ### JUnit 5 (and JUnit 6)
 

@@ -24,9 +24,11 @@ import java.security.ProtectionDomain;
 
 import org.ekstazi.Config;
 import org.ekstazi.Names;
-import org.ekstazi.asm.ClassReader;
-import org.ekstazi.asm.ClassWriter;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
 import org.ekstazi.instrument.CoverageClassVisitor;
+import org.ekstazi.log.Log;
+import org.ekstazi.monitor.CoverageMonitor;
 import org.ekstazi.research.Research;
 import org.ekstazi.util.FileUtil;
 import org.ekstazi.util.LRUMap;
@@ -38,6 +40,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.Checksum;
 import java.util.zip.Adler32;
 import java.util.zip.ZipEntry;
@@ -61,6 +64,9 @@ public final class EkstaziCFT implements ClassFileTransformer {
 
     /** Pattern that describes classes to be included */
     private final Pattern mClassesInclude;
+
+    /** True once a class that cannot be instrumented has been reported */
+    private static final AtomicBoolean sIsUninstrumentedReported = new AtomicBoolean(false);
 
     /**
      * Constructor.
@@ -106,8 +112,12 @@ public final class EkstaziCFT implements ClassFileTransformer {
         // Instrument class.
         try {
             classfileBuffer = instrumentClass(loader, className, isBeingRedefined, storageResult, classfileBuffer);
+        } catch (IllegalArgumentException ex) {
+            // ASM rejects class files newer than it supports.
+            recordUninstrumentedClass(loader, className, ex.getMessage());
         } catch (Exception ex) {
             ex.printStackTrace();
+            recordUninstrumentedClass(loader, className, ex.toString());
         }
 
         // Line for debugging.
@@ -128,12 +138,38 @@ public final class EkstaziCFT implements ClassFileTransformer {
         // NOTE: cannot skip debug as some tests depend on these info.
         // classReader.accept(asmClassVisitor, ClassReader.SKIP_DEBUG);
         classReader.accept(visitor, 0);
+        if (!visitor.isInstrumented()) {
+            recordUninstrumentedClass(loader, className, "class file version is not supported");
+        }
         if (visitor.isModifiable()) {
             byte[] modifiedClassfileBuffer = classWriter.toByteArray();
             storeInstrumentedClassfile(loader, className, storageResult, classfileBuffer, modifiedClassfileBuffer);
             classfileBuffer = modifiedClassfileBuffer;
         }
         return classfileBuffer;
+    }
+
+    /**
+     * Records a class that could not be instrumented.  Uses of such
+     * class cannot be observed, so, to never skip a test that may
+     * depend on it, the class is considered a dependency of every test
+     * that runs (in this JVM) after the class is loaded.
+     */
+    private static void recordUninstrumentedClass(ClassLoader loader, String className, String reason) {
+        if (loader != null) {
+            try {
+                URL url = loader.getResource(className + ".class");
+                if (url != null) {
+                    CoverageMonitor.addUncleanableURLs(url.toExternalForm());
+                }
+            } catch (Exception ex) {
+                // Nothing: best effort.
+            }
+        }
+        if (sIsUninstrumentedReported.compareAndSet(false, true)) {
+            Log.w("Ekstazi cannot instrument some classes (e.g., " + className.replace('/', '.') + ": " + reason
+                    + "); such classes are considered dependencies of all tests run after they are loaded.");
+        }
     }
 
     // INSTRUMENTED STORAGE

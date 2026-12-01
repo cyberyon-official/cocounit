@@ -25,10 +25,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.ekstazi.Names;
 import org.ekstazi.agent.Instr;
-import org.ekstazi.asm.Label;
-import org.ekstazi.asm.MethodVisitor;
-import org.ekstazi.asm.Opcodes;
-import org.ekstazi.asm.Type;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.ekstazi.monitor.CoverageMonitor;
 import org.ekstazi.monitor.ReflectionMonitor;
 import org.ekstazi.util.Types;
