@@ -2,7 +2,7 @@
 *~
 *.class
 target/
-.ekstazi/
+.cocolean/
 
 # Private settings.
 settings.xml
