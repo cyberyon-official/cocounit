@@ -6,7 +6,7 @@
   <parent>
     <groupId>org.ekstazi</groupId>
     <artifactId>org.ekstazi.parent</artifactId>
-    <version>5.3.0</version> <!-- EkstaziVersion -->
+    <version>5.4.0</version> <!-- EkstaziVersion -->
   </parent>
 
   <artifactId>org.ekstazi.core.test</artifactId>
@@ -24,6 +24,15 @@
       <groupId>${project.groupId}</groupId>
       <artifactId>org.ekstazi.core</artifactId>
       <version>${project.version}</version>
+    </dependency>
+
+    <!-- Used to run JUnit 5 (JUnit Platform) tests in integration
+         tests; see AbstractJUnit5IT. -->
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-console-standalone</artifactId>
+      <version>1.11.4</version>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 

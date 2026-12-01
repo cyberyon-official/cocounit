@@ -115,7 +115,13 @@ public class JUnitCFT implements ClassFileTransformer {
     
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
-        if (className.startsWith("org/apache/tools/ant") ||
+        if (className.startsWith(JUnitNames.JUNIT_PLATFORM_PACKAGE_VM) ||
+                className.startsWith(JUnitNames.JUNIT_JUPITER_PACKAGE_VM)) {
+            // JUnit Platform and Jupiter do not create JUnit 4 runners;
+            // they are supported via org.ekstazi.junit5 (registered
+            // with ServiceLoader), so there is nothing to rewrite.
+            return null;
+        } else if (className.startsWith("org/apache/tools/ant") ||
                 className.startsWith("org/apache/maven") ||
                 className.startsWith("org/junit/")) {
             ClassReader classReader = new ClassReader(classfileBuffer);

@@ -88,6 +88,7 @@ public final class MavenCFT implements ClassFileTransformer {
             ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
         if (className.equals(MavenNames.ABSTRACT_SUREFIRE_MOJO_VM)
                 || className.equals(MavenNames.SUREFIRE_PLUGIN_VM)
+                || className.equals(MavenNames.SUREFIRE_MOJO_VM)
                 || className.equals(MavenNames.FAILSAFE_PLUGIN_VM)) {
             // If class has no execute method, nothing will change.
             return addInterceptor(className, classfileBuffer, MavenNames.SUREFIRE_INTERCEPTOR_CLASS_VM);

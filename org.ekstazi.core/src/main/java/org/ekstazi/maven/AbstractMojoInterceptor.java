@@ -141,13 +141,7 @@ public abstract class AbstractMojoInterceptor {
      *             If setting the field using reflection goes wrong
      */
     protected static void setField(String fieldName, Object mojo, Object value) throws Exception {
-        Field field = null;
-        try {
-            field = mojo.getClass().getDeclaredField(fieldName);
-        } catch (NoSuchFieldException ex) {
-            // Ignore exception and try superclass.
-            field = mojo.getClass().getSuperclass().getDeclaredField(fieldName);
-        }
+        Field field = findField(fieldName, mojo);
         field.setAccessible(true);
         field.set(mojo, value);
     }
@@ -165,15 +159,41 @@ public abstract class AbstractMojoInterceptor {
      *             If getting the field value using relection goes wrong
      */
     protected static Object getField(String fieldName, Object mojo) throws Exception {
-        Field field = null;
-        try {
-            field = mojo.getClass().getDeclaredField(fieldName);
-        } catch (NoSuchFieldException ex) {
-            // Ignore exception and try superclass.
-            field = mojo.getClass().getSuperclass().getDeclaredField(fieldName);
-        }
+        Field field = findField(fieldName, mojo);
         field.setAccessible(true);
         return field.get(mojo);
+    }
+
+    /**
+     * Finds the field with the given name in the class of the given
+     * mojo or any of its superclasses (Surefire moved fields across
+     * its class hierarchy over time).
+     *
+     * @throws NoSuchFieldException
+     *             If the field does not exist
+     */
+    private static Field findField(String fieldName, Object mojo) throws NoSuchFieldException {
+        for (Class<?> clz = mojo.getClass(); clz != null; clz = clz.getSuperclass()) {
+            try {
+                return clz.getDeclaredField(fieldName);
+            } catch (NoSuchFieldException ex) {
+                // Try superclass.
+            }
+        }
+        throw new NoSuchFieldException(fieldName);
+    }
+
+    /**
+     * Returns true if the given mojo (or any of its superclasses)
+     * declares the field with the given name, false otherwise.
+     */
+    protected static boolean hasField(String fieldName, Object mojo) {
+        try {
+            findField(fieldName, mojo);
+            return true;
+        } catch (NoSuchFieldException ex) {
+            return false;
+        }
     }
 
     @SuppressWarnings("unchecked")

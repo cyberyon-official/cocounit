@@ -27,4 +27,8 @@ public final class JUnitNames {
     public static final String JUNIT4_MONITOR_VM = "org/ekstazi/junit/JUnit4Monitor";
     public static final String JUNIT3_MONITOR_BIN = "org.ekstazi.junit.JUnit3Monitor";
     public static final String JUNIT3_MONITOR_VM = "org/ekstazi/junit/JUnit3Monitor";
+
+    /** Packages of the JUnit Platform and JUnit Jupiter (JUnit 5+) */
+    public static final String JUNIT_PLATFORM_PACKAGE_VM = "org/junit/platform/";
+    public static final String JUNIT_JUPITER_PACKAGE_VM = "org/junit/jupiter/";
 }

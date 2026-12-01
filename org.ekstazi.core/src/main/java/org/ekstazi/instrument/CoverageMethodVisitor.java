@@ -16,6 +16,9 @@
 
 package org.ekstazi.instrument;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,6 +30,7 @@ import org.ekstazi.asm.MethodVisitor;
 import org.ekstazi.asm.Opcodes;
 import org.ekstazi.asm.Type;
 import org.ekstazi.monitor.CoverageMonitor;
+import org.ekstazi.monitor.ReflectionMonitor;
 import org.ekstazi.util.Types;
 
 /**
@@ -60,6 +64,16 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     
     /** Count unique probes */
     private final AtomicInteger mProbeCounter;
+
+    /**
+     * Methods of {@link Class} that are replaced by the invocation of
+     * {@link ReflectionMonitor} (name + descriptor of the method in
+     * ReflectionMonitor, which takes the class as the first argument).
+     * Methods of {@link Class} that are not implemented by the monitor
+     * (e.g., getModule added in Java 9) are not replaced, as the
+     * replaced invocation would fail with NoSuchMethodError.
+     */
+    private static final Set<String> sReflectionMonitorMethods = collectReflectionMonitorMethods();
     
     /**
      * Constructor.
@@ -106,8 +120,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             // annotations).
             insertTInvocation0(owner, mProbeCounter.incrementAndGet());
             mv.visitMethodInsn(opcode, owner, name, desc, itf);
-        } else if (owner.equals(Instr.CLASS_CLASS_INTERNAL_NAME)
-                && (!name.equals("forName") && (!name.equals("newInstance")))) {
+        } else if (opcode == Opcodes.INVOKEVIRTUAL && owner.equals(Instr.CLASS_CLASS_INTERNAL_NAME)
+                && (!name.equals("forName") && (!name.equals("newInstance")))
+                && isReflectionMonitorMethod(name, desc)) {
             // We have special treatment for reflection invocation: we insert
             // invocation to our monitor and delegate the invocation to the
             // actual reflection method. Note that we ignore static and
@@ -197,7 +212,30 @@ public final class CoverageMethodVisitor extends MethodVisitor {
 
     protected void insertReflectionInvocation(String name, String desc) {
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Instr.REFLECTION_MONITOR_CLASS_INTERNAL_NAME, name,
-                desc.replaceFirst("\\(", "(Ljava/lang/Class;"), false);
+                toReflectionMonitorDesc(desc), false);
+    }
+
+    /**
+     * Returns true if {@link ReflectionMonitor} implements the given
+     * method of {@link Class}.
+     */
+    private static boolean isReflectionMonitorMethod(String name, String desc) {
+        return sReflectionMonitorMethods.contains(name + toReflectionMonitorDesc(desc));
+    }
+
+    private static String toReflectionMonitorDesc(String desc) {
+        return desc.replaceFirst("\\(", "(Ljava/lang/Class;");
+    }
+
+    private static Set<String> collectReflectionMonitorMethods() {
+        Set<String> methods = new HashSet<String>();
+        for (Method method : ReflectionMonitor.class.getDeclaredMethods()) {
+            int modifiers = method.getModifiers();
+            if (Modifier.isPublic(modifiers) && Modifier.isStatic(modifiers)) {
+                methods.add(method.getName() + Type.getMethodDescriptor(method));
+            }
+        }
+        return Collections.unmodifiableSet(methods);
     }
 
     /**

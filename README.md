@@ -33,6 +33,11 @@ focus on Java LTS versions, other versions might work as well.)
 | Ekstazi SHA | Java | Maven | JUnit |
 | ----------- | ---- | ----- | ----- |
 | 16fffb9e    | 8; 11 :eight_pointed_black_star: ; 17 :eight_pointed_black_star: ; 21 :eight_pointed_black_star: | 3.5.2 | 3.8.2; 4.10; 4.13.2 |
+| 565d9da :large_blue_diamond: | 8; 11 :eight_pointed_black_star: ; 17 :eight_pointed_black_star: ; 21 :eight_pointed_black_star: | 3.9.15 | 3.8.2; 4.13.2; 5.3.2; 5.9.3; 5.11.4; 6.0.3 (Java 17+) |
+
+:large_blue_diamond: With Surefire 2.x and 3.x (JUnit 5/6 tests were
+run with Surefire 2.22.2, 3.0.0, and 3.5.2); see
+`.github/workflows/build.yml`.
 
 :eight_pointed_black_star: Running these configuration requires
 setting an extra option on command line:
@@ -43,6 +48,53 @@ You need an extra option for Java 21:
 ```
 JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow" mvn ...
 ```
+
+### JUnit 5 (and JUnit 6)
+
+Tests run on the JUnit Platform (JUnit Jupiter 5.x and 6.x) are
+supported with the Maven Surefire JUnit Platform provider, i.e.,
+Surefire 2.22.0 or newer, including Surefire 3.x (which is now also
+supported for JUnit 3 and 4 tests).  No extra configuration is
+needed: use the `select` goal as for JUnit 4.
+
+```xml
+<plugin>
+  <groupId>org.ekstazi</groupId>
+  <artifactId>ekstazi-maven-plugin</artifactId>
+  <version>${ekstaziVersion}</version>
+  <executions>
+    <execution>
+      <id>ekstazi</id>
+      <goals><goal>select</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+<plugin>
+  <groupId>org.apache.maven.plugins</groupId>
+  <artifactId>maven-surefire-plugin</artifactId>
+  <version>3.5.2</version>
+</plugin>
+```
+
+How it works: the Ekstazi agent jar registers (via `ServiceLoader`)
+a `TestExecutionListener`, which collects the dependencies of each
+test class, and a `PostDiscoveryFilter`, which removes the test
+classes that are not affected by the changes (non-affected classes
+are also excluded by Surefire, as for JUnit 4).  Both are inactive
+unless the Ekstazi agent is running.
+
+* Selection is done per test class; `@Nested` classes are part of
+  their enclosing class.
+* JUnit 4 tests run by the JUnit Vintage engine are handled by the
+  JUnit 4 support of Ekstazi; classes in a `@Suite` are tracked
+  individually (not the suite).
+* The `PostDiscoveryFilter` requires JUnit 5.7 or newer (it matters
+  only if Surefire excludes are ignored, e.g., with `-Dtest=...`);
+  with older versions, selection relies on Surefire excludes only.
+* As for JUnit 4, tests have to be run sequentially (Jupiter
+  `junit.jupiter.execution.parallel.enabled` is not supported) and
+  test classes have to be loaded by the system class loader
+  (Surefire default `useSystemClassLoader=true`).
 
 ## Acknowledgments
 

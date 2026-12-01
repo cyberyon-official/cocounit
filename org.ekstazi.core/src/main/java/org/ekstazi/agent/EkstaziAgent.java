@@ -28,6 +28,7 @@ import org.ekstazi.Names;
 import org.ekstazi.data.DependencyAnalyzer;
 import org.ekstazi.io.FileRecorder;
 import org.ekstazi.junit.JUnitCFT;
+import org.ekstazi.junit5.JUnit5Support;
 import org.ekstazi.maven.MavenCFT;
 import org.ekstazi.monitor.CoverageMonitor;
 
@@ -120,9 +121,11 @@ public class EkstaziAgent {
         try {
             for (Class<?> clz : instrumentation.getAllLoadedClasses()) {
                 String name = clz.getName();
+                // Class.getName returns binary names.
                 if (name.equals(Names.ABSTRACT_SUREFIRE_MOJO_CLASS_VM)
-                        || name.equals(Names.SUREFIRE_PLUGIN_VM)
-                        || name.equals(Names.FAILSAFE_PLUGIN_VM)) {
+                        || name.equals(Names.SUREFIRE_PLUGIN_BIN)
+                        || name.equals(Names.SUREFIRE_MOJO_BIN)
+                        || name.equals(Names.FAILSAFE_PLUGIN_BIN)) {
                     instrumentation.retransformClasses(clz);
                 }
             }
@@ -135,10 +138,16 @@ public class EkstaziAgent {
         Config.X_INSTRUMENT_CODE_V = false;
         instrumentation.addTransformer(new JUnitCFT(), false);
         instrumentation.addTransformer(new CollectLoadedCFT(), false);
+        // JUnit Platform (JUnit 5+) support is registered via
+        // ServiceLoader; it only has to be enabled.
+        JUnit5Support.enable();
     }
 
     private static void initJUnitMode(Instrumentation instrumentation) {
         instrumentation.addTransformer(new JUnitCFT(), false);
+        // JUnit Platform (JUnit 5+) support is registered via
+        // ServiceLoader; it only has to be enabled.
+        JUnit5Support.enable();
     }
 
     /**
