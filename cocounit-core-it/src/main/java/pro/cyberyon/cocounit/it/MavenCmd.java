@@ -45,8 +45,9 @@ public class MavenCmd extends AbstractCmd {
         }
     }
 
-    /** Maven command (mvn.cmd on Windows, upstream Ekstazi PR #34) */
-    public static final String CMD = getOsCommand("mvn", ".cmd");
+    /** The repo root's wrapper; surefire runs from the module dir. */
+    public static final String CMD = getOsCommand(
+            new File(new File(System.getProperty("user.dir")).getParentFile(), "mvnw").getPath(), ".cmd");
 
     /** Maven phase to run */
     private final Phase[] mPhases;
@@ -82,6 +83,7 @@ public class MavenCmd extends AbstractCmd {
     protected String[] getCommand() {
         List<String> command = new ArrayList<String>();
         command.add(CMD);
+        command.add("-V");
         command.add("-DcocounitVersion=" + Names.TOOL_VERSION);
         if (mOptions != null) {
             command.addAll(Arrays.asList(mOptions));

@@ -21,9 +21,9 @@ jobs:
       matrix:
         java: [ '8', '11', '17', '21', '25' ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
@@ -40,7 +40,7 @@ jobs:
             # No SecurityManager on Java 24+ (JEP 486).
             *) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ;;
           esac
-          mvn -B -V -ntp install
+          ./mvnw -B -V -ntp install
 
       - name: Report failed tests
         if: failure()
