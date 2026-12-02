@@ -17,10 +17,13 @@
 
 package pro.cyberyon.cocounit.instrument;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import pro.cyberyon.cocounit.agent.Instr;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
@@ -86,6 +89,9 @@ public class CoverageClassVisitor extends ClassVisitor {
     /** Count unique probes */
     private static final AtomicInteger sProbeCounter = new AtomicInteger();
 
+    /** Names of the fields declared by the visited class */
+    private final Set<String> mDeclaredFieldNames = new HashSet<String>();
+
     /**
      * Constructor.
      * 
@@ -118,6 +124,13 @@ public class CoverageClassVisitor extends ClassVisitor {
         mAccess = access;
         mIsInterface = (mAccess & Opcodes.ACC_INTERFACE) != 0;
         super.visit(version, access, name, signature, superName, interfaces);
+    }
+
+    @Override
+    public FieldVisitor visitField(int access, String name, String desc, String signature, Object value) {
+        // Fields are visited before methods.
+        mDeclaredFieldNames.add(name);
+        return super.visitField(access, name, desc, signature, value);
     }
 
     @Override
@@ -175,6 +188,7 @@ public class CoverageClassVisitor extends ClassVisitor {
      * Factory method.
      */
     protected MethodVisitor createMethodVisitor(MethodVisitor mv, String className, int access, String name, boolean isNewerThanJava4) {
-        return new CoverageMethodVisitor(mClassName, mProbeId, sProbeCounter, access, name, mv, isNewerThanJava4);
+        return new CoverageMethodVisitor(mClassName, mProbeId, sProbeCounter, access, name, mv, isNewerThanJava4,
+                mDeclaredFieldNames);
     }
 }

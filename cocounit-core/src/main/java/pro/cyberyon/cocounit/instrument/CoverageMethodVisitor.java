@@ -62,6 +62,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
 
     /** Probe id of the class being visited */
     private final int mClassProbeId;
+
+    /** Names of the fields declared by the class being visited */
+    private final Set<String> mDeclaredFieldNames;
     
     /** Count unique probes */
     private final AtomicInteger mProbeCounter;
@@ -81,7 +84,20 @@ public final class CoverageMethodVisitor extends MethodVisitor {
      */
     public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
             String methodName, MethodVisitor mv, boolean isNewerThanJava4) {
+        this(className, classProbeId, probeCounter, access, methodName, mv, isNewerThanJava4, null);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param declaredFieldNames
+     *            Names of the fields declared by the visited class, or
+     *            null if unknown
+     */
+    public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
+            String methodName, MethodVisitor mv, boolean isNewerThanJava4, Set<String> declaredFieldNames) {
         super(Instr.ASM_API_VERSION, mv);
+        this.mDeclaredFieldNames = declaredFieldNames;
         this.mClassName = className;
         this.mClassProbeId = classProbeId;
         this.mProbeCounter = probeCounter;
@@ -148,9 +164,19 @@ public final class CoverageMethodVisitor extends MethodVisitor {
                     && !Types.isIgnorableBinName(className)) {
                 insertFInvocation(owner, name, desc);
             }
-            // Collect the owner of the field.
+            // Collect the owner of the field, and the class that declares
+            // the field, which may be a superclass or an interface of the
+            // owner (e.g., C.f where interface I, implemented by C,
+            // declares f): the owner is not even initialized then, so
+            // the declaring class is recorded by its static initializer
+            // only in the first test that reads the field (upstream
+            // Ekstazi issue #4).  The declaring class is resolved at run
+            // time, unless the owner is the visited class and declares
+            // the field.
             if (!owner.equals(mClassName)) {
-                insertTInvocation0(owner, mProbeCounter.incrementAndGet());
+                insertSInvocation0(owner, name);
+            } else if (mDeclaredFieldNames != null && !mDeclaredFieldNames.contains(name)) {
+                insertSInvocation0(owner, name);
             }
         }
         mv.visitFieldInsn(opcode, owner, name, desc);
@@ -201,6 +227,28 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         loadProbeValue(probeId);
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
                 Instr.COVERAGE_MONITOR_MNAME, Instr.CLASS_I_V_DESC, false);
+    }
+
+    /**
+     * Inserts an invocation of the monitor that records the owner of a
+     * static field and the class that declares the field.
+     */
+    private void insertSInvocation0(String owner, String fieldName) {
+        // Check if the field has been seen since the last label.
+        if (!mSeenClasses.add(owner + "#" + fieldName) || Types.isIgnorableInternalName(owner)) {
+            return;
+        }
+        // The owner is recorded too.
+        mSeenClasses.add(owner);
+        if (!mIsNewerThanJava4) {
+            insertTInvocation0(owner, mProbeCounter.incrementAndGet());
+            return;
+        }
+        mv.visitLdcInsn(Type.getType("L" + owner + ";"));
+        mv.visitLdcInsn(fieldName);
+        loadProbeValue(mProbeCounter.incrementAndGet());
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                Instr.COVERAGE_MONITOR_STATIC_FIELD_MNAME, Instr.CLASS_STRING_I_V_DESC, false);
     }
 
     protected void insertFInvocation(String owner, String name, String desc) {

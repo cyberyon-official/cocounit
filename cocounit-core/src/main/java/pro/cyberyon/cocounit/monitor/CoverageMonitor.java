@@ -18,6 +18,7 @@
 package pro.cyberyon.cocounit.monitor;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -289,6 +290,57 @@ public final class CoverageMonitor {
                 t(clz);
             }
         }
+    }
+
+    /**
+     * Touch method for a read of a static field of the given class
+     * (owner in the bytecode).  Records the owner and the class that
+     * declares the field, found as the JVM resolves fields (the owner,
+     * its superinterfaces, then its superclass): all the classes
+     * examined are recorded, as adding the field to any of them would
+     * change the resolution.  If the field cannot be resolved with
+     * reflection, the whole hierarchy of the owner is recorded.
+     */
+    public static void s(Class<?> owner, String fieldName, int probeId) {
+        if (owner == null) {
+            return;
+        }
+        int index = probeId & PROBE_SIZE_MASK;
+        if (PROBE_ARRAY[index] == owner) {
+            return;
+        }
+        PROBE_ARRAY[index] = owner;
+        t(owner);
+        List<Class<?>> examined = new ArrayList<Class<?>>();
+        try {
+            if (!resolveField(owner, fieldName, examined)) {
+                h(owner);
+                return;
+            }
+        } catch (Throwable ex) {
+            // E.g., a type of a field cannot be loaded.
+            h(owner);
+            return;
+        }
+        for (Class<?> clz : examined) {
+            t(clz);
+        }
+    }
+
+    private static boolean resolveField(Class<?> clz, String fieldName, List<Class<?>> examined) {
+        examined.add(clz);
+        for (Field field : clz.getDeclaredFields()) {
+            if (field.getName().equals(fieldName)) {
+                return true;
+            }
+        }
+        for (Class<?> superInterface : clz.getInterfaces()) {
+            if (resolveField(superInterface, fieldName, examined)) {
+                return true;
+            }
+        }
+        Class<?> superClass = clz.getSuperclass();
+        return superClass != null && resolveField(superClass, fieldName, examined);
     }
 
     /**
