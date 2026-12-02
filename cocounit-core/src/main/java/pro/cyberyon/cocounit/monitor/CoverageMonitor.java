@@ -194,6 +194,35 @@ public final class CoverageMonitor {
         }
     }
 
+    /**
+     * Touch method for a mock about to be created by Mockito: records
+     * the mocked class and the extra interfaces (with their
+     * hierarchies) of the given MockCreationSettings (see
+     * {@link #h(Class)}).
+     */
+    public static void m(Object mockCreationSettings) {
+        if (mockCreationSettings == null) {
+            return;
+        }
+        try {
+            Class<?> settingsClass = mockCreationSettings.getClass();
+            Object type = settingsClass.getMethod("getTypeToMock").invoke(mockCreationSettings);
+            if (type instanceof Class<?>) {
+                h((Class<?>) type);
+            }
+            Object extraInterfaces = settingsClass.getMethod("getExtraInterfaces").invoke(mockCreationSettings);
+            if (extraInterfaces instanceof Iterable<?>) {
+                for (Object extraInterface : (Iterable<?>) extraInterfaces) {
+                    if (extraInterface instanceof Class<?>) {
+                        h((Class<?>) extraInterface);
+                    }
+                }
+            }
+        } catch (Throwable ex) {
+            Log.w("Unable to record the class of a mock: " + ex);
+        }
+    }
+
     private static void tInterfaces(Class<?>[] interfaces) {
         for (Class<?> i : interfaces) {
             t(i);

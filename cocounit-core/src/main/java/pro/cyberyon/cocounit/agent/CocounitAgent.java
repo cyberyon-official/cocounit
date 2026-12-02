@@ -71,10 +71,12 @@ public class CocounitAgent {
             // NOTE: Alternative is to set the transformer in main Tool class to
             // initialize Config.
             instrumentation.addTransformer(new CocounitCFT(), true);
+            instrumentation.addTransformer(new MockMakerCFT(), false);
             initMultiCoverageMode(instrumentation);
         } else if (Config.MODE_V == Config.AgentMode.SINGLE) {
             if (initSingleCoverageMode(Config.SINGLE_NAME_V, instrumentation)) {
                 instrumentation.addTransformer(new CocounitCFT(), true);
+                instrumentation.addTransformer(new MockMakerCFT(), false);
             }
         } else if (Config.MODE_V == Config.AgentMode.SINGLEFORK) {
             if (initSingleCoverageMode(Config.SINGLE_NAME_V, instrumentation)) {
@@ -82,6 +84,7 @@ public class CocounitAgent {
             }
         } else if (Config.MODE_V == Config.AgentMode.JUNIT) {
             instrumentation.addTransformer(new CocounitCFT(), true);
+            instrumentation.addTransformer(new MockMakerCFT(), false);
             initJUnitMode(instrumentation);
         } else if (Config.MODE_V == Config.AgentMode.JUNITFORK) {
             initJUnitForkMode(instrumentation);

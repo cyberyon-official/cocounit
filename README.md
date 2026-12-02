@@ -77,10 +77,10 @@ them.
 
 Agents that retransform classes, such as Mockito's inline mock maker
 (the default since Mockito 5), are supported: retransformed classes
-keep their probes.  Mocks are created without running constructors
-(Objenesis), so the class of every instance created by Objenesis is a
-dependency of the running test, with its superclasses and interfaces
-(real methods may be called on mocks and spies).
+keep their probes.  Mockito does not run the constructors of mocks, so
+every class mocked by Mockito (and every class instantiated by
+Objenesis) is a dependency of the running test, with its superclasses
+and interfaces: real methods may be called on mocks and spies.
 
 ### JUnit 5 (and JUnit 6)
 
