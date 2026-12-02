@@ -75,6 +75,13 @@ Classes that cannot be instrumented are considered dependencies of all
 tests run after they are loaded, so tests are never skipped because of
 them.
 
+Agents that retransform classes, such as Mockito's inline mock maker
+(the default since Mockito 5), are supported: retransformed classes
+keep their probes.  Mocks are created without running constructors
+(Objenesis), so the class of every instance created by Objenesis is a
+dependency of the running test, with its superclasses and interfaces
+(real methods may be called on mocks and spies).
+
 ### JUnit 5 (and JUnit 6)
 
 Tests run on the JUnit Platform (JUnit Jupiter 5.x and 6.x) are
