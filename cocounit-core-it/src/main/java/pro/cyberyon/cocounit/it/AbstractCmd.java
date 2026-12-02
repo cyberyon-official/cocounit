@@ -20,6 +20,7 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.util.Locale;
 
 import pro.cyberyon.cocounit.util.FileUtil;
 
@@ -36,6 +37,21 @@ public abstract class AbstractCmd {
 
     /** Exit code of the command */
     private int mExitCode = -1;
+
+    /**
+     * Returns the name of a command for the current OS: on Windows,
+     * ProcessBuilder only runs a script with its extension (e.g.,
+     * mvn.cmd), as it does not use PATHEXT.
+     *
+     * @param name
+     *            Command name (e.g., mvn)
+     * @param windowsExtension
+     *            Extension of the script on Windows (e.g., .cmd)
+     */
+    protected static String getOsCommand(String name, String windowsExtension) {
+        String os = System.getProperty("os.name", "");
+        return os.toLowerCase(Locale.ROOT).startsWith("windows") ? name + windowsExtension : name;
+    }
 
     public AbstractCmd(File cwd) {
         this.mCwd = cwd;

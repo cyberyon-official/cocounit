@@ -45,8 +45,8 @@ public class MavenCmd extends AbstractCmd {
         }
     }
 
-    /** Constant */
-    public static final String CMD = "mvn";
+    /** Maven command (mvn.cmd on Windows, upstream Ekstazi PR #34) */
+    public static final String CMD = getOsCommand("mvn", ".cmd");
 
     /** Maven phase to run */
     private final Phase[] mPhases;
