@@ -2,20 +2,20 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>org.ekstazi</groupId>
-  <artifactId>org.ekstazi.parent</artifactId>
-  <version>5.4.0</version> <!-- EkstaziVersion -->
+  <groupId>pro.cyberyon.cocounit</groupId>
+  <artifactId>cocounit-parent</artifactId>
+  <version>1.0.0-SNAPSHOT</version> <!-- CocounitVersion -->
   <packaging>pom</packaging>
 
   <name>${project.groupId}:${project.artifactId}</name>
-  <url>www.ekstazi.org</url>
+  <url>https://github.com/cyberyon-official/cocounit</url>
 
-  <description>Ekstazi: Regression testing tool for Java - parent project</description>
+  <description>Cocounit: Regression testing tool for Java - parent project</description>
   
   <scm>
-    <url>https://github.com/gliga/ekstazi</url>
-    <connection>scm:git:git@github.com:gliga/ekstazi.git</connection>
-    <developerConnection>scm:git:git@github.com:gliga/ekstazi.git</developerConnection>
+    <url>https://github.com/cyberyon-official/cocounit</url>
+    <connection>scm:git:git@github.com:cyberyon-official/cocounit.git</connection>
+    <developerConnection>scm:git:git@github.com:cyberyon-official/cocounit.git</developerConnection>
   </scm>
 
   <licenses>
@@ -26,26 +26,39 @@
     </license>
   </licenses>
 
+  <organization>
+    <name>Cyberyon</name>
+    <url>https://github.com/cyberyon-official</url>
+  </organization>
+
   <developers>
     <developer>
-      <id>gliga</id>
+      <id>cyberyon</id>
+      <name>Cyberyon</name>
+      <organization>Cyberyon</organization>
+      <organizationUrl>https://github.com/cyberyon-official</organizationUrl>
+    </developer>
+  </developers>
+
+  <!-- Authors of Ekstazi (https://github.com/gliga/ekstazi), which
+       Cocounit is a fork of. -->
+  <contributors>
+    <contributor>
       <name>Milos Gligoric</name>
       <email>milos.gligoric@gmail.com</email>
       <url>https://users.ece.utexas.edu/~gligoric</url>
-    </developer>
-    <developer>
-      <id>marinov</id>
+    </contributor>
+    <contributor>
       <name>Darko Marinov</name>
       <email>marinov@illinois.edu</email>
       <url>http://mir.cs.illinois.edu/marinov</url>
-    </developer>
-    <developer>
-      <id>lamyaa</id>
+    </contributor>
+    <contributor>
       <name>Lamyaa Eloussi</name>
       <email>lamyaa.eloussi@gmail.com</email>
       <url>http://mir.cs.illinois.edu/lamyaa</url>
-    </developer>
-  </developers>
+    </contributor>
+  </contributors>
 
   <distributionManagement>
     <snapshotRepository>
@@ -59,10 +72,10 @@
   </distributionManagement>
 
   <modules>
-    <module>ekstazi-maven-plugin</module>
-    <module>org.ekstazi.core</module>
-    <module>ekstazi-maven-plugin.test</module>
-    <module>org.ekstazi.core.test</module>
+    <module>cocounit-maven-plugin</module>
+    <module>cocounit-core</module>
+    <module>cocounit-maven-plugin-it</module>
+    <module>cocounit-core-it</module>
   </modules>
 
   <properties>

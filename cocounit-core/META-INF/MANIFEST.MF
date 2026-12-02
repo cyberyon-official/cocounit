@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+Agent-Class: pro.cyberyon.cocounit.agent.CocounitAgent
+Can-Redefine-Classes: true
+Can-Retransform-Classes: true
+Premain-Class: pro.cyberyon.cocounit.agent.CocounitAgent
+Built-By: Cyberyon

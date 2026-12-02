@@ -1,0 +1,99 @@
+<?xml version="1.0"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>pro.cyberyon.cocounit</groupId>
+    <artifactId>cocounit-parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version> <!-- CocounitVersion -->
+  </parent>
+
+  <artifactId>cocounit-core</artifactId>
+  <name>${project.groupId}:${project.artifactId}</name>
+  <url>https://github.com/cyberyon-official/cocounit</url>
+  <description>Cocounit: Regression testing tool for Java - core project</description>
+
+  <properties>
+    <!-- Oldest JUnit Platform release supported; we compile
+         against it to make sure that only APIs available in all
+         JUnit Platform (JUnit 5+) versions are used. -->
+    <junit.platform.min.version>1.0.0</junit.platform.min.version>
+    <!-- ASM is shaded (relocated to pro.cyberyon.cocounit.asm) into the core
+         jar, which is also the agent jar; the ASM version defines the
+         newest class file version that Cocounit can instrument. -->
+    <asm.version>9.11.1</asm.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.ow2.asm</groupId>
+      <artifactId>asm</artifactId>
+      <version>${asm.version}</version>
+      <!-- Included (relocated) in the jar; not needed by users. -->
+      <optional>true</optional>
+    </dependency>
+
+    <!-- JUnit Platform (JUnit 5+) support; provided by the project
+         under test at runtime. -->
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <version>${junit.platform.min.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>2.5</version>
+        <configuration>
+          <archive>
+            <manifestFile>META-INF/MANIFEST.MF</manifestFile>
+            <addMavenDescriptor>false</addMavenDescriptor>
+          </archive>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <artifactSet>
+                <includes>
+                  <include>org.ow2.asm:asm</include>
+                </includes>
+              </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>org.objectweb.asm</pattern>
+                  <shadedPattern>pro.cyberyon.cocounit.asm</shadedPattern>
+                </relocation>
+              </relocations>
+              <filters>
+                <filter>
+                  <artifact>org.ow2.asm:asm</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/**</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+              <dependencyReducedPomLocation>${project.build.directory}/dependency-reduced-pom.xml</dependencyReducedPomLocation>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
