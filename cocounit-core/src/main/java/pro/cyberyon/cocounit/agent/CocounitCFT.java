@@ -32,15 +32,12 @@ import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
 import pro.cyberyon.cocounit.util.FileUtil;
-import pro.cyberyon.cocounit.util.LRUMap;
 import pro.cyberyon.cocounit.util.Types;
 
 import java.util.regex.Pattern;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Collections;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.Checksum;
 import java.util.zip.Adler32;
@@ -57,9 +54,6 @@ public final class CocounitCFT implements ClassFileTransformer {
     /** Monitor resource; used to check if monitor is available to ClassLoader */
     private static final String COVERAGE_MONITOR_RESOURCE = Names.COVERAGE_MONITOR_VM.concat(".class");
 
-    /** Cache for redefined classes; avoiding to redefine any class twice */
-    private final Set<String> mCacheRedefinedClasses;
-
     /** Save instrumented classes in files based on hashed original byte array */
     private final boolean mIsSaveInstrumentedHash;
 
@@ -73,7 +67,6 @@ public final class CocounitCFT implements ClassFileTransformer {
      * Constructor.
      */
     public CocounitCFT() {
-        this.mCacheRedefinedClasses = Collections.newSetFromMap(new LRUMap<String, Boolean>(1000));
         this.mIsSaveInstrumentedHash = Config.X_SAVE_INSTRUMENTED_CODE_V;
         this.mClassesInclude = Config.DEPENDENCIES_CLASSES_INSTRUMENT_V;
     }
@@ -101,14 +94,12 @@ public final class CocounitCFT implements ClassFileTransformer {
             return storageResult.mClassfile;
         }
 
+        // Note: when a class is retransformed (e.g., by Mockito's
+        // inline mock maker), the JVM gives the bytes it had before
+        // retransformation-capable transformers (this one) ran, so
+        // the class is instrumented again, every time; returning
+        // these bytes as is would remove the probes of the class.
         boolean isBeingRedefined = classBeingRedefined != null;
-        // Avoid redefining the same class multiple times.
-        if (isBeingRedefined) {
-            String name = (loader == null ? "null" : loader.toString()) + "." + className;
-            if (!mCacheRedefinedClasses.add(name)) {
-                return classfileBuffer;
-            }
-        }
 
         // Instrument class.
         try {

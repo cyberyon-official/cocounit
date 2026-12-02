@@ -146,6 +146,9 @@ public class CoverageClassVisitor extends ClassVisitor {
                 mv = new LoaderMethodVisitor(mv);
             }
             mv = new SystemMethodVisitor(mv);
+            if (InstantiatorMethodVisitor.isInstantiatorMethod(mClassName, access, name, desc)) {
+                mv = new InstantiatorMethodVisitor(mv);
+            }
         }
         return mv;
     }

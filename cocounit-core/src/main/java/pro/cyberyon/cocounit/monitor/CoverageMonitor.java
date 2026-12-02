@@ -180,6 +180,28 @@ public final class CoverageMonitor {
     }
 
     /**
+     * Touch method for a class whose instances are created without
+     * running any constructor (e.g., mocks that Mockito creates with
+     * Objenesis).  Instance methods have no probes (the constructors
+     * have), so the class, its superclasses and its interfaces are
+     * recorded: methods of any of them may run on such instances
+     * (e.g., real methods called on a mock).
+     */
+    public static void h(Class<?> clz) {
+        for (Class<?> c = clz; c != null; c = c.getSuperclass()) {
+            t(c);
+            tInterfaces(c.getInterfaces());
+        }
+    }
+
+    private static void tInterfaces(Class<?>[] interfaces) {
+        for (Class<?> i : interfaces) {
+            t(i);
+            tInterfaces(i.getInterfaces());
+        }
+    }
+
+    /**
      * Touch method. Instrumented code invokes this method to collect class
      * coverage.
      * 
