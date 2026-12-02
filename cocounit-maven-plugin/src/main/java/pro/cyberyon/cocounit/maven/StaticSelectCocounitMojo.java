@@ -33,12 +33,16 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
 
 import java.util.Properties;
 import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.Collections;
+import java.util.Set;
+import java.util.TreeSet;
 
 import java.net.URL;
 import java.net.URISyntaxException;
@@ -58,6 +62,18 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * introduced properties for excludes.
  */
 public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
+
+    /** Name of the selection report (in the build directory) */
+    public static final String SELECTION_REPORT_FILE_NAME = "cocounit-selection.txt";
+
+    /** Status of an affected test class in the selection report */
+    public static final String SELECTION_AFFECTED = "affected";
+
+    /** Status of a failing (forced) test class in the selection report */
+    public static final String SELECTION_FAILING = "failing";
+
+    /** Status of a skipped test class in the selection report */
+    public static final String SELECTION_SKIPPED = "skipped";
 
     /** List of surefire versions that are not supported */
     private static final String[] sNonSupportedVersions = {"2.0-beta-1", "2.0", "2.1", "2.1.1", "2.1.2", "2.1.3", "2.2", "2.3", "2.3.1", "2.4", "2.4.1", "2.4.2", "2.4.3", "2.5", "2.6", "2.7", "2.7.1", "2.7.2", "2.8", "2.8.1", "2.9", "2.10", "2.11", "2.12", "2.12.1", "2.12.2", "2.12.3", "2.12.4"};
@@ -160,22 +176,111 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     // INTERNAL
 
     protected List<String> computeNonAffectedClasses() {
-        List<String> nonAffectedClasses = new ArrayList();
+        List<String> nonAffectedClasses = new ArrayList<String>();
+        Set<String> affectedClasses = new TreeSet<String>();
+        List<String> forcedClasses = new ArrayList<String>();
         if (!getForceall()) {
             // Create excludes list; we assume that all files are in
             // the parentdir.
-            nonAffectedClasses = AffectedChecker.findNonAffectedClasses(parentdir, getRootDirOption());
+            nonAffectedClasses = new ArrayList<String>(
+                AffectedChecker.findNonAffectedClasses(parentdir, getRootDirOption(), affectedClasses));
 
             // Do not exclude recently failing tests if appropriate
             // argument is provided.
             if (getForcefailing()) {
                 List<String> recentlyFailingClasses = AffectedChecker.findRecentlyFailingClasses(parentdir, getRootDirOption());
-                nonAffectedClasses.removeAll(recentlyFailingClasses);
+                for (String failing : recentlyFailingClasses) {
+                    if (nonAffectedClasses.remove(failing)) {
+                        forcedClasses.add(failing);
+                    }
+                }
             }
         }
+        reportSelection(affectedClasses, forcedClasses, nonAffectedClasses);
         return nonAffectedClasses;
     }
 
+    /**
+     * Reports the selection: a summary in the log (the test classes at
+     * debug level), and the file cocounit-selection.txt in the build
+     * directory, which lists the test classes with collected
+     * dependencies, one per line, prefixed with their status: affected
+     * (run), failing (not affected, but run as it failed last time) or
+     * skipped (not affected).  Test classes without collected
+     * dependencies (e.g., new ones) always run and are not listed.
+     */
+    private void reportSelection(Set<String> affectedClasses, List<String> forcedClasses, List<String> nonAffectedClasses) {
+        boolean hasDependencies = Config.createRootDir(parentdir).exists();
+        if (getForceall()) {
+            getLog().info("Cocounit: all tests are run (forceall).");
+        } else if (!hasDependencies) {
+            getLog().info("Cocounit: no dependencies collected yet, all tests are run.");
+        } else {
+            getLog().info("Cocounit: " + count(affectedClasses.size(), "affected test class") + " to run"
+                    + (forcedClasses.isEmpty() ? "" : ", " + count(forcedClasses.size(), "failing test class") + " forced")
+                    + ", " + count(nonAffectedClasses.size(), "test class") + " not affected (skipped).");
+        }
+
+        List<String> lines = new ArrayList<String>();
+        for (String name : affectedClasses) {
+            lines.add(SELECTION_AFFECTED + " " + name);
+        }
+        for (String name : sorted(toBinaryNames(forcedClasses))) {
+            lines.add(SELECTION_FAILING + " " + name);
+        }
+        for (String name : sorted(toBinaryNames(nonAffectedClasses))) {
+            lines.add(SELECTION_SKIPPED + " " + name);
+        }
+        if (getLog().isDebugEnabled()) {
+            for (String line : lines) {
+                getLog().debug("Cocounit: " + line);
+            }
+        }
+        writeSelectionReport(lines);
+    }
+
+    private void writeSelectionReport(List<String> lines) {
+        if (projectBuildDir == null) {
+            return;
+        }
+        File report = new File(projectBuildDir, SELECTION_REPORT_FILE_NAME);
+        PrintWriter writer = null;
+        try {
+            report.getParentFile().mkdirs();
+            writer = new PrintWriter(new OutputStreamWriter(new FileOutputStream(report), "UTF-8"));
+            writer.println("# Cocounit test selection: affected (run), failing (forced) or skipped.");
+            writer.println("# Test classes without collected dependencies always run (not listed).");
+            for (String line : lines) {
+                writer.println(line);
+            }
+        } catch (IOException ex) {
+            getLog().warn("Cocounit: unable to write " + report, ex);
+        } finally {
+            if (writer != null) {
+                writer.close();
+            }
+        }
+    }
+
+    private static String count(int n, String what) {
+        return n + " " + (n == 1 ? what : what.endsWith("ss") ? what + "es" : what + "s");
+    }
+
+    /** Converts excludes (e.g., p/ATest.java) to binary class names. */
+    private static List<String> toBinaryNames(List<String> excludes) {
+        List<String> names = new ArrayList<String>();
+        for (String exclude : excludes) {
+            String name = exclude.endsWith(".java") ? exclude.substring(0, exclude.length() - ".java".length()) : exclude;
+            names.add(name.replace('/', '.'));
+        }
+        return names;
+    }
+
+    private static List<String> sorted(List<String> names) {
+        List<String> copy = new ArrayList<String>(names);
+        Collections.sort(copy);
+        return copy;
+    }
 
     /**
      * Sets property to pass Cocounit agent to surefire plugin.

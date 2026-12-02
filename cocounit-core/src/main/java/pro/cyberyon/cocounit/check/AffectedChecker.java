@@ -109,21 +109,39 @@ public class AffectedChecker {
      * @return List of non-affected test classes.
      */
     public static List<String> findNonAffectedClasses(File parentDir, String options) {
+        return findNonAffectedClasses(parentDir, options, new HashSet<String>());
+    }
+
+    /**
+     * Finds the list of non-affected test classes, and the affected
+     * ones (e.g., to report the selection). This method is intended to
+     * be invoked from build plugins/tasks.
+     *
+     * @param parentDir
+     *            Parent directory of .cocounit directory
+     * @param options
+     *            Cocounit options
+     * @param affectedClasses
+     *            Receives the (binary) names of the affected test
+     *            classes that have collected dependencies
+     * @return List of non-affected test classes (in the format of the
+     *         excludes of Ant and Maven, e.g., p/ATest.java).
+     */
+    public static List<String> findNonAffectedClasses(File parentDir, String options, Set<String> affectedClasses) {
         // Return if Cocounit directory does not exist.
         if (!Config.createRootDir(parentDir).exists()) {
             return Collections.<String>emptyList();
         }
         Config.loadConfig(options, true);
-        return findNonAffectedClasses(parentDir.getAbsolutePath());
+        return findNonAffectedClasses(parentDir.getAbsolutePath(), affectedClasses);
     }
 
     /**
      * Returns list of non affected classes as discovered from the given
      * directory with dependencies.
      */
-    private static List<String> findNonAffectedClasses(String workingDirectory) {
+    private static List<String> findNonAffectedClasses(String workingDirectory, Set<String> affectedClasses) {
         Set<String> allClasses = new HashSet<String>();
-        Set<String> affectedClasses = new HashSet<String>();
         loadConfig(workingDirectory);
         // Find non affected classes.
         List<String> nonAffectedClasses = findNonAffectedClasses(Config.ROOT_DIR_V, true, allClasses,

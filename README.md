@@ -56,6 +56,26 @@ Dependencies are stored in the `.cocounit` directory of each module.
 `mvn cocounit:clean` removes the collected dependencies (all tests run
 next time).
 
+### Selection report
+
+Each run logs a summary of the selection, e.g.:
+
+```
+[INFO] Cocounit: 1 affected test class to run, 12 test classes not affected (skipped).
+```
+
+and writes `target/cocounit-selection.txt`, which lists the test
+classes with collected dependencies and their status (`affected`,
+`failing` when forced by `forcefailing`, or `skipped`):
+
+```
+affected p.ATest
+skipped p.BTest
+```
+
+Test classes without collected dependencies (e.g., new ones) always
+run and are not listed.  Run Maven with `-X` to also log the list.
+
 ### Java
 
 On Java 11+, Cocounit attaches its agent to the Maven JVM, which

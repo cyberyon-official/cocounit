@@ -20,7 +20,11 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
+import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Test;
 
@@ -145,16 +149,35 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         String original = read(a);
         try {
             executeCleanTestStep(JUPITER, 0, JUPITER_ALL, options);
+            assertSelection();
             executeCleanTestStep(JUPITER, 0, 0, options);
+            assertSelection("skipped p.ATest", "skipped p.BTest");
             // Change A, which is used only by ATest.
             write(a, original.replace("return 1;", "return 2;"));
             executeCleanTestStep(JUPITER, 0, JUPITER_ATEST, options);
+            assertSelection("affected p.ATest", "skipped p.BTest");
             executeCleanTestStep(JUPITER, 0, 0, options);
         } finally {
             write(a, original);
         }
         // Reverting the change affects ATest again.
         executeCleanTestStep(JUPITER, 0, JUPITER_ATEST, options);
+    }
+
+    /**
+     * Checks the selection report (cocounit-selection.txt) of the last
+     * run of the junit5-jupiter project.
+     */
+    private void assertSelection(String... expected) throws Exception {
+        File report = new File(getTestDir(JUPITER), "target/cocounit-selection.txt");
+        Assert.assertTrue("Missing " + report, report.exists());
+        List<String> entries = new ArrayList<String>();
+        for (String line : Files.readAllLines(report.toPath(), StandardCharsets.UTF_8)) {
+            if (!line.startsWith("#") && !line.trim().isEmpty()) {
+                entries.add(line);
+            }
+        }
+        Assert.assertEquals(Arrays.asList(expected), entries);
     }
 
     private static int getJavaMajorVersion() {
