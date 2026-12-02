@@ -17,6 +17,8 @@ public class PartialMockTest {
     public void callsRealMethod() throws Exception {
         try (AutoCloseable mocks = MockitoAnnotations.openMocks(this)) {
             assertEquals(4, calculator.twice(2));
+            // Real method inherited from a superclass.
+            assertEquals(3, calculator.plusOne(2));
         }
     }
 }

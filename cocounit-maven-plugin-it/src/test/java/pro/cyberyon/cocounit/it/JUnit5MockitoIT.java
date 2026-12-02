@@ -34,8 +34,11 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
 
     private static final String TEST_NAME = "junit5-mockito";
 
-    /** MockTest, StaticMockTest, SpyTest, OtherTest, PartialMockTest and PartialMockTwoTest */
-    private static final int ALL = 6;
+    /**
+     * MockTest, StaticMockTest, SpyTest, OtherTest, PartialMockTest,
+     * PartialMockTwoTest, RetransformTest and TickerUserTest
+     */
+    private static final int ALL = 8;
 
     @Test
     public void testMocksAndSelection() throws Exception {
@@ -55,11 +58,15 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
         File counter = source("Counter");
         File other = source("Other");
         File calculator = source("Calculator");
+        File base = source("Base");
+        File ticker = source("Ticker");
         String originalGreeter = read(greeter);
         String originalClock = read(clock);
         String originalCounter = read(counter);
         String originalOther = read(other);
         String originalCalculator = read(calculator);
+        String originalBase = read(base);
+        String originalTicker = read(ticker);
         // Note: the changes must change the bytecode (javac folds
         // constant expressions such as 6 + 6).
         try {
@@ -81,6 +88,13 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
             // methods: PartialMockTest and PartialMockTwoTest.
             write(calculator, originalCalculator.replace("return x * 2;", "return x + x;"));
             executeCleanTestStep(TEST_NAME, 0, 2, options);
+            // Superclass of these mocks (inherited real method).
+            write(base, originalBase.replace("return x + 1;", "return Integer.sum(x, 1);"));
+            executeCleanTestStep(TEST_NAME, 0, 2, options);
+            // Class retransformed twice: RetransformTest and
+            // TickerUserTest.
+            write(ticker, originalTicker.replace("return 7;", "return Integer.parseInt(\"7\");"));
+            executeCleanTestStep(TEST_NAME, 0, 2, options);
             executeCleanTestStep(TEST_NAME, 0, 0, options);
         } finally {
             write(greeter, originalGreeter);
@@ -88,6 +102,8 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
             write(counter, originalCounter);
             write(other, originalOther);
             write(calculator, originalCalculator);
+            write(base, originalBase);
+            write(ticker, originalTicker);
         }
     }
 
