@@ -26,8 +26,8 @@ import pro.cyberyon.cocounit.Names;
 
 public class AntCmd extends AbstractCmd {
 
-    /** Constant */
-    public static final String CMD = "ant";
+    /** Ant command (ant.bat on Windows) */
+    public static final String CMD = getOsCommand("ant", ".bat");
 
     /** Constant for test task */
     public static final String TEST = "test";
