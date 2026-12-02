@@ -189,6 +189,15 @@ Tested combinations: Maven 3.9; JUnit 3.8.2, 4.13.2, 5.3.2, 5.9.3,
 5.11.4, and 6.0.3 (Java 17+); Surefire 2.22.2, 3.0.0, and 3.5.2 for
 JUnit 5/6.
 
+### Verify
+
+```sh
+python3 ci/check.py          # merge gate: steps of ci/gates.json + guards
+python3 ci/check.py --guards # guards only
+```
+
+Instructions for agents and humans start from `CLAUDE.md`.
+
 ## Credits
 
 Cocounit is a fork of [Ekstazi](https://github.com/gliga/ekstazi),

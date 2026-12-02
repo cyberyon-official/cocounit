@@ -1,0 +1,8 @@
+# Tests
+
+- **A test proves a behaviour, not an implementation.** It survives a refactor that changes nothing observable.
+- **A test is deterministic.** No sleep, no real clock, no network, no dependency on execution order: clock and randomness are injected.
+- **One fake per interface, shared by every test.** Two doubles of the same port diverge.
+- **The name says the bug that would slip through if it broke.**
+- **Every need of an issue has its test**; a behaviour a Maven user can see also has its integration test in `cocounit-maven-plugin-it`.
+- **Layers:** unit tests in each module's `src/test`; core integration tests in `cocounit-core-it` (JUnit run directly with the agent); end-to-end tests in `cocounit-maven-plugin-it` (Maven run on test projects). No database, no network.

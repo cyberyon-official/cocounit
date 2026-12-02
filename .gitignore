@@ -6,3 +6,16 @@ target/
 
 # Private settings.
 settings.xml
+
+# Python caches (ci/).
+__pycache__/
+*.pyc
+
+# OS files.
+.DS_Store
+Thumbs.db
+
+# Local secrets.
+.env
+.env.*
+!.env.example
