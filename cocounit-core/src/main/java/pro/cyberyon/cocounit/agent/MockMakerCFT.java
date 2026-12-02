@@ -63,9 +63,6 @@ public class MockMakerCFT implements ClassFileTransformer {
     /** Monitor method that records a mocked class from mock settings */
     private static final String MOCK_TOUCH_MNAME = "m";
 
-    /** Monitor method that records a class with its hierarchy */
-    private static final String HIERARCHY_TOUCH_MNAME = "h";
-
     @Override
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain, byte[] classfileBuffer) {
@@ -106,7 +103,7 @@ public class MockMakerCFT implements ClassFileTransformer {
                 return new TouchArgumentMethodVisitor(mv, MOCK_TOUCH_MNAME, "(Ljava/lang/Object;)V");
             } else if (name.equals(CREATE_STATIC_MOCK_MNAME) && desc.startsWith(CREATE_STATIC_MOCK_DESC_PREFIX)) {
                 mIsModified = true;
-                return new TouchArgumentMethodVisitor(mv, HIERARCHY_TOUCH_MNAME, "(Ljava/lang/Class;)V");
+                return new TouchArgumentMethodVisitor(mv, Instr.COVERAGE_MONITOR_HIERARCHY_MNAME, Instr.CLASS_V_DESC);
             }
             return mv;
         }

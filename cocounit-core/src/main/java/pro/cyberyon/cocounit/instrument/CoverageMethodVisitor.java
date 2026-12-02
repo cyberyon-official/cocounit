@@ -148,6 +148,10 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             // avoid double coverage monitor invocation.
             insertReflectionInvocation(name, desc);
         } else {
+            // Static methods of interfaces are not inherited.
+            if (opcode == Opcodes.INVOKESTATIC && !itf) {
+                insertHInvocation0(owner);
+            }
             mv.visitMethodInsn(opcode, owner, name, desc, itf);
         }
     }
@@ -240,15 +244,23 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         }
         // The owner is recorded too.
         mSeenClasses.add(owner);
-        if (!mIsNewerThanJava4) {
-            insertTInvocation0(owner, mProbeCounter.incrementAndGet());
-            return;
-        }
         mv.visitLdcInsn(Type.getType("L" + owner + ";"));
         mv.visitLdcInsn(fieldName);
         loadProbeValue(mProbeCounter.incrementAndGet());
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
                 Instr.COVERAGE_MONITOR_STATIC_FIELD_MNAME, Instr.CLASS_STRING_I_V_DESC, false);
+    }
+
+    // A hiding method in any superclass changes the target.
+    private void insertHInvocation0(String owner) {
+        if (!mSeenClasses.add(owner + "#h") || Types.isIgnorableInternalName(owner)) {
+            return;
+        }
+        mSeenClasses.add(owner);
+        mv.visitLdcInsn(Type.getType("L" + owner + ";"));
+        loadProbeValue(mProbeCounter.incrementAndGet());
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                Instr.COVERAGE_MONITOR_HIERARCHY_MNAME, Instr.CLASS_I_V_DESC, false);
     }
 
     protected void insertFInvocation(String owner, String name, String desc) {

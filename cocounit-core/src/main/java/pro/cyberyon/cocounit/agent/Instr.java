@@ -71,6 +71,8 @@ public final class Instr {
     public static final String COVERAGE_MONITOR_FIELD_MNAME = "f";
     /** Coverage monitor method name for accesses to static fields of other classes */
     public static final String COVERAGE_MONITOR_STATIC_FIELD_MNAME = "s";
+    /** Coverage monitor method name for a class with its hierarchy */
+    public static final String COVERAGE_MONITOR_HIERARCHY_MNAME = "h";
 
     /** Loader monitor method name */
     public static final String LOADER_MONITOR_MNAME = "loadClass";
