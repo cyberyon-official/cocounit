@@ -58,6 +58,9 @@ public final class JUnit5Support {
     /** Method of LauncherConfig added in JUnit Platform 1.7 */
     private static final String POST_DISCOVERY_FILTER_AUTO_REGISTRATION_MNAME = "isPostDiscoveryFilterAutoRegistrationEnabled";
 
+    /** Package of the JUnit Platform Suite engine */
+    private static final String SUITE_ENGINE_PACKAGE = "org.junit.platform.suite.engine.";
+
     /** Filter interface of the JUnit Platform */
     private static final String FILTER_BIN = "org.junit.platform.engine.Filter";
 
@@ -96,7 +99,11 @@ public final class JUnit5Support {
      * registers {@link JUnit5AffectedFilter} via ServiceLoader; for
      * older versions, the filter is added to the request here so that
      * non-affected test classes are also skipped when they are not
-     * excluded by the build tool (e.g., Surefire with -Dtest).
+     * excluded by the build tool (e.g., Surefire with -Dtest).  The
+     * filter is also added to the requests of the JUnit Platform Suite
+     * engine, whose launcher ignores the filters registered via
+     * ServiceLoader, so that non-affected classes of a @Suite are
+     * skipped.
      *
      * @param builder
      *            LauncherDiscoveryRequestBuilder
@@ -107,7 +114,9 @@ public final class JUnit5Support {
         }
         try {
             ClassLoader loader = builder.getClass().getClassLoader();
-            if (isPostDiscoveryFilterAutoRegistered(loader)) {
+            // The launcher of the JUnit Platform Suite engine (@Suite)
+            // does not apply the filters registered via ServiceLoader.
+            if (isPostDiscoveryFilterAutoRegistered(loader) && !isCalledFromSuiteEngine()) {
                 return;
             }
             synchronized (sBuildersWithFilter) {
@@ -124,6 +133,20 @@ public final class JUnit5Support {
         } catch (Throwable ex) {
             Log.w("Cocounit could not add its post-discovery filter: " + ex);
         }
+    }
+
+    /**
+     * Returns true if the current thread runs code of the JUnit
+     * Platform Suite engine, which discovers the tests of a @Suite
+     * with its own launcher.
+     */
+    private static boolean isCalledFromSuiteEngine() {
+        for (StackTraceElement element : Thread.currentThread().getStackTrace()) {
+            if (element.getClassName().startsWith(SUITE_ENGINE_PACKAGE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
