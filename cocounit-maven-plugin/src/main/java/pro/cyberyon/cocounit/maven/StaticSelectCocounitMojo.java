@@ -64,31 +64,36 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
 
     /**
      * Enable/disable forcing run of tests that failed last time they
-     * were run.
+     * were run.  When not set, the value of the "force.failing" option
+     * of the configuration files (.cocounitrc) is used (default false).
      *
      * @since 4.1.0
      */
-    @Parameter(property = "cocounit.forcefailing", defaultValue = "false")
-    private boolean forcefailing;
+    @Parameter(property = "cocounit.forcefailing")
+    private Boolean forcefailing;
 
     /**
-     * Enable/disable forcing run of all tests.
+     * Enable/disable forcing run of all tests.  When not set, the value
+     * of the "force.all" option of the configuration files
+     * (.cocounitrc) is used (default false).
      *
      * @since 4.3.0
      */
-    @Parameter(property = "cocounit.forceall", defaultValue = "false")
-    private boolean forceall;
+    @Parameter(property = "cocounit.forceall")
+    private Boolean forceall;
 
     /**
      * Enable/disable (experimental) selection of test methods for JUnit
      * 5+ (JUnit Platform) tests: affected test classes run only their
      * affected test methods.  Ignored for JUnit 3 and 4 tests, which
-     * are always selected per test class.
+     * are always selected per test class.  When not set, the value of
+     * the "junit5.method.selection" option of the configuration files
+     * (.cocounitrc) is used (default false).
      *
      * @since 1.0.0
      */
-    @Parameter(property = "cocounit.methodselection", defaultValue = "false")
-    private boolean methodselection;
+    @Parameter(property = "cocounit.methodselection")
+    private Boolean methodselection;
 
     /**
      * Additional arguments passed to Cocounit.
@@ -99,25 +104,40 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     protected String xargs;
 
     public boolean getForcefailing() {
-        return forcefailing;
+        return getEffectiveOption(forcefailing, Config.FORCE_FAILING_N);
     }
 
     public boolean getForceall() {
-        return forceall;
+        return getEffectiveOption(forceall, Config.FORCE_ALL_N);
     }
 
     public boolean getMethodselection() {
-        return methodselection;
+        return getEffectiveOption(methodselection, Config.JUNIT5_METHOD_SELECTION_N);
     }
 
     /**
      * Returns the options for Cocounit that correspond to the
-     * parameters of this mojo (except root directory and mode).
+     * parameters of this mojo (except root directory and mode).  The
+     * effective values are always given, so the agent takes the same
+     * decisions as this mojo.
      */
     protected String getParameterOptions() {
-        return "force.all=" + getForceall() +
-            ",force.failing=" + getForcefailing() +
+        return Config.FORCE_ALL_N + "=" + getForceall() +
+            "," + Config.FORCE_FAILING_N + "=" + getForcefailing() +
             "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + getMethodselection();
+    }
+
+    /**
+     * Returns the value of a boolean option as the agent would load it:
+     * from the configuration files (.cocounitrc in the user home and in
+     * the project base directory, which is the default working
+     * directory of Surefire), overridden by the parameter of this mojo
+     * if it is set, overridden by "xargs".
+     */
+    private boolean getEffectiveOption(Boolean parameter, String name) {
+        String parameterOption = parameter == null ? null : name + "=" + parameter;
+        Properties options = Config.getEffectiveOptions(basedir, parameterOption, getXargs());
+        return Boolean.parseBoolean(options.getProperty(name, "false"));
     }
 
     public String getXargs() {

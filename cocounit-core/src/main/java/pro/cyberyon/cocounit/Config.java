@@ -215,11 +215,11 @@ public final class Config {
 
     @Opt(desc = "Force execution of all tests.")
     public static boolean FORCE_ALL_V;
-    protected static final String FORCE_ALL_N = "force.all";
+    public static final String FORCE_ALL_N = "force.all";
 
     @Opt(desc = "Force execution of previously failing tests.")
     public static boolean FORCE_FAILING_V;
-    protected static final String FORCE_FAILING_N = "force.failing";
+    public static final String FORCE_FAILING_N = "force.failing";
 
     @Opt(desc = "Experimental: select JUnit 5 (JUnit Platform) tests at the level of test methods.")
     public static boolean JUNIT5_METHOD_SELECTION_V = false;
@@ -280,6 +280,31 @@ public final class Config {
 
         // Print configuration.
         printVerbose(userHomeDir, userDir);
+    }
+
+    /**
+     * Returns the options that the agent of a JVM run in the given
+     * working directory would load: the configuration file in the
+     * user home directory, overridden by the configuration file in
+     * the working directory, overridden by the given (packed) options,
+     * in order.  This lets build plugins take the same decisions as
+     * the agent; the configuration is not changed.
+     *
+     * @param workingDirectory
+     *            Working directory of the JVM that runs the tests
+     * @param options
+     *            Packed options (as given to the agent); null and empty
+     *            strings are ignored
+     * @return Options
+     */
+    public static Properties getEffectiveOptions(File workingDirectory, String... options) {
+        Properties properties = new Properties();
+        properties.putAll(getProperties(new File(getUserHome(), Names.COCOUNIT_CONFIG_FILE)));
+        properties.putAll(getProperties(new File(workingDirectory, Names.COCOUNIT_CONFIG_FILE)));
+        for (String packed : options) {
+            properties.putAll(unpackOptions(packed));
+        }
+        return properties;
     }
 
     /**
