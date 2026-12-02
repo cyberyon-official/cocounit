@@ -17,7 +17,12 @@
 
 package pro.cyberyon.cocounit.junit;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
+import org.junit.Ignore;
+import org.junit.Test;
 import org.junit.runner.Runner;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -55,7 +60,11 @@ public class JUnit4Monitor {
         }
         AffectingBuilder affectingBuilder = new AffectingBuilder();
         Runner runner = affectingBuilder.runnerForClass(testClass);
-        if (runner != null) {
+        // A class that is not affected is skipped, unless it is not a
+        // JUnit 3/4 test class (e.g., a JUnit Jupiter test class for
+        // which the JUnit Vintage engine asks a runner): the skipping
+        // runner would then be reported as a test.
+        if (runner != null && isJUnit3Or4TestClass(testClass)) {
             return runner;
         }
         CoverageMonitor.clean();
@@ -69,6 +78,33 @@ public class JUnit4Monitor {
         return new CoverageRunner(testClass, wrapped, CoverageMonitor.getURLs());
     }
     
+    /**
+     * Returns true if JUnit 3 or 4 would run the given class as a test
+     * class: a JUnit 3 test, a class with a runner (@RunWith), an
+     * ignored class, a class with a static suite() method, or a class
+     * with JUnit 4 test methods.
+     */
+    static boolean isJUnit3Or4TestClass(Class<?> testClass) {
+        if (junit.framework.Test.class.isAssignableFrom(testClass)
+                || testClass.isAnnotationPresent(RunWith.class)
+                || testClass.isAnnotationPresent(Ignore.class)) {
+            return true;
+        }
+        try {
+            if (Modifier.isStatic(testClass.getMethod("suite").getModifiers())) {
+                return true;
+            }
+        } catch (NoSuchMethodException ex) {
+            // Not a suite.
+        }
+        for (Method method : testClass.getMethods()) {
+            if (method.isAnnotationPresent(Test.class)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Checks if the given name is on stack more than the given number of times.
      * This method uses startsWith to check if the given name is on stack, so
