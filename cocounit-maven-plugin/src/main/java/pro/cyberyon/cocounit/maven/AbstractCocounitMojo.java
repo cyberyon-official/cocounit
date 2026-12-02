@@ -77,13 +77,13 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
     /** Name of 'exclude' parameter in surefire */
     protected static final String EXCLUDE_PARAM_NAME = "exclude";
 
-    @Parameter(property="project")
+    @Parameter(defaultValue = "${project}", readonly = true, required = true)
     protected MavenProject project;
 
-    @Parameter(defaultValue = "${project.build.directory}")
+    @Parameter(defaultValue = "${project.build.directory}", readonly = true)
     protected String projectBuildDir;
 
-    @Parameter(defaultValue = "${basedir}")
+    @Parameter(defaultValue = "${basedir}", readonly = true)
     protected File basedir;
 
     /**
