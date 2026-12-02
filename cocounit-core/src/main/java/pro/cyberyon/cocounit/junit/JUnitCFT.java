@@ -146,9 +146,50 @@ public class JUnitCFT implements ClassFileTransformer {
         }
     }
 
+    /**
+     * Makes each read of SuiteTestDescriptor.failIfNoTests go through
+     * JUnit5Suites.failIfNoTests, so that a @Suite does not fail
+     * because Cocounit removed all its tests (none is affected).
+     */
+    private static class SuiteTestDescriptorClassVisitor extends ClassVisitor {
+
+        public SuiteTestDescriptorClassVisitor(ClassVisitor cv) {
+            super(Instr.ASM_API_VERSION, cv);
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+            MethodVisitor mv = cv.visitMethod(access, name, desc, signature, exceptions);
+            return new MethodVisitor(Instr.ASM_API_VERSION, mv) {
+                @Override
+                public void visitFieldInsn(int opcode, String owner, String fieldName, String fieldDesc) {
+                    boolean isFailIfNoTests = opcode == Opcodes.GETFIELD
+                            && owner.equals(JUnitNames.SUITE_TEST_DESCRIPTOR_VM)
+                            && fieldName.equals(JUnitNames.FAIL_IF_NO_TESTS_FIELD)
+                            && (fieldDesc.equals("Z") || fieldDesc.equals("Ljava/lang/Boolean;"));
+                    if (!isFailIfNoTests) {
+                        super.visitFieldInsn(opcode, owner, fieldName, fieldDesc);
+                        return;
+                    }
+                    // Stack: descriptor -> descriptor, value -> value.
+                    super.visitInsn(Opcodes.DUP);
+                    super.visitFieldInsn(opcode, owner, fieldName, fieldDesc);
+                    super.visitMethodInsn(Opcodes.INVOKESTATIC, JUnitNames.JUNIT5_SUITES_VM,
+                            JUnitNames.FAIL_IF_NO_TESTS_MNAME,
+                            "(Ljava/lang/Object;" + fieldDesc + ")" + fieldDesc, false);
+                }
+            };
+        }
+    }
+
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
-        if (className.equals(JUnitNames.DISCOVERY_REQUEST_BUILDER_VM)) {
+        if (className.equals(JUnitNames.SUITE_TEST_DESCRIPTOR_VM)) {
+            ClassReader classReader = new ClassReader(classfileBuffer);
+            ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
+            classReader.accept(new SuiteTestDescriptorClassVisitor(classWriter), 0);
+            return classWriter.toByteArray();
+        } else if (className.equals(JUnitNames.DISCOVERY_REQUEST_BUILDER_VM)) {
             ClassReader classReader = new ClassReader(classfileBuffer);
             ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
             classReader.accept(new DiscoveryRequestBuilderClassVisitor(classWriter), 0);

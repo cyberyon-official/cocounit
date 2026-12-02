@@ -39,4 +39,11 @@ public final class JUnitNames {
     public static final String DISCOVERY_REQUEST_BUILD_MDESC = "()Lorg/junit/platform/launcher/LauncherDiscoveryRequest;";
     public static final String JUNIT5_SUPPORT_VM = "pro/cyberyon/cocounit/junit5/JUnit5Support";
     public static final String BEFORE_DISCOVERY_REQUEST_BUILT_MNAME = "beforeDiscoveryRequestBuilt";
+
+    /** Test descriptor of a @Suite (JUnit Platform Suite engine) */
+    public static final String SUITE_TEST_DESCRIPTOR_VM = "org/junit/platform/suite/engine/SuiteTestDescriptor";
+    /** Field of SuiteTestDescriptor: fail if the suite has no tests (1.9+) */
+    public static final String FAIL_IF_NO_TESTS_FIELD = "failIfNoTests";
+    public static final String JUNIT5_SUITES_VM = "pro/cyberyon/cocounit/junit5/JUnit5Suites";
+    public static final String FAIL_IF_NO_TESTS_MNAME = "failIfNoTests";
 }
