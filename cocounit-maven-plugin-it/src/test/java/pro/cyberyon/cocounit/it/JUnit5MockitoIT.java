@@ -34,8 +34,8 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
 
     private static final String TEST_NAME = "junit5-mockito";
 
-    /** MockTest, StaticMockTest, SpyTest and OtherTest */
-    private static final int ALL = 4;
+    /** MockTest, StaticMockTest, SpyTest, OtherTest, PartialMockTest and PartialMockTwoTest */
+    private static final int ALL = 6;
 
     @Test
     public void testMocksAndSelection() throws Exception {
@@ -54,10 +54,14 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
         File clock = source("Clock");
         File counter = source("Counter");
         File other = source("Other");
+        File calculator = source("Calculator");
         String originalGreeter = read(greeter);
         String originalClock = read(clock);
         String originalCounter = read(counter);
         String originalOther = read(other);
+        String originalCalculator = read(calculator);
+        // Note: the changes must change the bytecode (javac folds
+        // constant expressions such as 6 + 6).
         try {
             executeCleanTestStep(TEST_NAME, 0, ALL, options);
             executeCleanTestStep(TEST_NAME, 0, 0, options);
@@ -65,20 +69,25 @@ public class JUnit5MockitoIT extends AbstractSurefireIT {
             write(greeter, originalGreeter.replace("\"Hello \"", "\"Hello, \""));
             executeCleanTestStep(TEST_NAME, 0, 1, options);
             // Class with a mocked static method: StaticMockTest.
-            write(clock, originalClock.replace("return 12;", "return 6 + 6;"));
+            write(clock, originalClock.replace("return 12;", "return Integer.parseInt(\"12\");"));
             executeCleanTestStep(TEST_NAME, 0, 1, options);
             // Spied class: SpyTest.
             write(counter, originalCounter.replace("return ++count;", "count++;\n        return count;"));
             executeCleanTestStep(TEST_NAME, 0, 1, options);
             // Class that is not mocked: OtherTest.
-            write(other, originalOther.replace("return 1;", "return 2 - 1;"));
+            write(other, originalOther.replace("return 1;", "return Integer.parseInt(\"1\");"));
             executeCleanTestStep(TEST_NAME, 0, 1, options);
+            // Mocks created without a constructor that call real
+            // methods: PartialMockTest and PartialMockTwoTest.
+            write(calculator, originalCalculator.replace("return x * 2;", "return x + x;"));
+            executeCleanTestStep(TEST_NAME, 0, 2, options);
             executeCleanTestStep(TEST_NAME, 0, 0, options);
         } finally {
             write(greeter, originalGreeter);
             write(clock, originalClock);
             write(counter, originalCounter);
             write(other, originalOther);
+            write(calculator, originalCalculator);
         }
     }
 

@@ -65,6 +65,10 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
           <version>${surefireVersion}</version>
+          <configuration>
+            <!-- Same order everywhere: test classes share mocked classes. -->
+            <runOrder>alphabetical</runOrder>
+          </configuration>
         </plugin>
       </plugins>
     </build>
