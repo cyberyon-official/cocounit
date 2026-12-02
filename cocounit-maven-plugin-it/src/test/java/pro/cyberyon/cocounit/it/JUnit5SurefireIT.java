@@ -133,7 +133,8 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     @Test
     public void testVintageAndJupiter() throws Exception {
         CocounitPaths.removeCocounitDirectories(getClass(), VINTAGE);
-        executeCleanTestStep(VINTAGE, 0, 3);
+        // LegacyTest (2), ModernTest and PublicModernTest.
+        executeCleanTestStep(VINTAGE, 0, 4);
         executeCleanTestStep(VINTAGE, 0, 0);
     }
 

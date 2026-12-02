@@ -60,6 +60,12 @@ public class JUnit4Monitor {
         }
         CoverageMonitor.clean();
         Runner wrapped = builder.runnerForClass(testClass);
+        if (wrapped == null) {
+            // Not a test class for this builder: e.g., the JUnit
+            // Vintage engine asks for a runner for every public class,
+            // including JUnit Jupiter test classes.
+            return null;
+        }
         return new CoverageRunner(testClass, wrapped, CoverageMonitor.getURLs());
     }
     
