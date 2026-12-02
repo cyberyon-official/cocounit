@@ -17,6 +17,10 @@
 
 package pro.cyberyon.cocounit.it;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -53,6 +57,44 @@ public class MavenPluginIT extends AbstractSurefireIT {
         executeCleanTestStep(testName, 0, 2, "-Dcocounit.forceall=true");
         // Check that tests are selected again.
         executeCleanTestStep(testName, 0, 2, "-Dcocounit.forceall=true", "-o");
+    }
+
+    // The options of the configuration file are used when the
+    // parameters are not set (upstream Ekstazi PR #37).
+    @Test
+    public void testForceallFromConfigFile() throws Exception {
+        String testName = "forceall";
+        CocounitPaths.removeCocounitDirectories(getClass(), testName);
+        File rc = new File(getTestDir(testName), Names.COCOUNIT_CONFIG_FILE);
+        try {
+            write(rc, "force.all=true\n");
+            executeCleanTestStep(testName, 0, 2);
+            executeCleanTestStep(testName, 0, 2, "-o");
+            // The parameter overrides the configuration file.
+            executeCleanTestStep(testName, 0, 0, "-Dcocounit.forceall=false", "-o");
+        } finally {
+            rc.delete();
+        }
+    }
+
+    @Test
+    public void testForcefailingFromConfigFile() throws Exception {
+        String testName = "forcefailing";
+        CocounitPaths.removeCocounitDirectories(getClass(), testName);
+        File rc = new File(getTestDir(testName), Names.COCOUNIT_CONFIG_FILE);
+        try {
+            write(rc, "force.failing=true\n");
+            executeCleanTestStep(testName, 1, 2);
+            executeCleanTestStep(testName, 1, 2, "-o");
+            // The parameter overrides the configuration file.
+            executeCleanTestStep(testName, 0, 0, "-Dcocounit.forcefailing=false", "-o");
+        } finally {
+            rc.delete();
+        }
+    }
+
+    private static void write(File file, String content) throws Exception {
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test

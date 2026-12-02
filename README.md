@@ -53,6 +53,17 @@ Dependencies are stored in the `.cocounit` directory of each module.
 | `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory. |
 | `xargs` (`cocounit.xargs`) | | Additional options for the Cocounit agent. |
 
+When `forceall`, `forcefailing` or `methodselection` is not set, the
+corresponding option of the `.cocounitrc` configuration files is used
+(`force.all`, `force.failing` and `junit5.method.selection`): the file
+in the user home directory, overridden by the file in the module base
+directory.  For example, to always rerun failing tests:
+
+```
+# ~/.cocounitrc
+force.failing=true
+```
+
 `mvn cocounit:clean` removes the collected dependencies (all tests run
 next time).
 
