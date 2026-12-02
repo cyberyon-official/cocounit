@@ -175,8 +175,19 @@ selected per class.
 
 ## Developing
 
+A JDK is enough: the Maven Wrapper downloads the pinned Maven 3.9 on
+its first run, and the integration tests run their child builds with
+it too.
+
 ```
-JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" mvn install
+JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ./mvnw install
+```
+
+From Windows `cmd`:
+
+```
+set JAVA_TOOL_OPTIONS=-Djdk.attach.allowAttachSelf=true
+mvnw.cmd install
 ```
 
 Add `-Djava.security.manager=allow` to `JAVA_TOOL_OPTIONS` on Java 18

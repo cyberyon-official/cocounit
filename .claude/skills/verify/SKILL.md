@@ -15,7 +15,7 @@ the local Maven repository and running Maven twice on a sample project.
 
 ## Prerequisites
 
-- A JDK (8 to 25) and Maven 3.9 (`mvn`; `mvn.cmd` on Windows) on the `PATH`.
+- A JDK (8 to 25); no Maven install: the wrapper (`./mvnw`; `mvnw.cmd` from Windows `cmd`) downloads the pinned Maven 3.9 on first run.
 - `JAVA_TOOL_OPTIONS` for every Maven run, as `.github/workflows/build.yml` sets it:
   - Java 8: unset;
   - Java 11 to 17, and 24+: `-Djdk.attach.allowAttachSelf=true`;
@@ -31,7 +31,7 @@ the local Maven repository and running Maven twice on a sample project.
 ## Slot
 
 - Disk threshold (GB): 20
-- Test clone sweep command: `-` (the Maven plugin ITs run their sample projects in `cocounit-maven-plugin-it/target/test-classes/`, removed by `mvn clean`)
+- Test clone sweep command: `-` (the Maven plugin ITs run their sample projects in `cocounit-maven-plugin-it/target/test-classes/`, removed by `./mvnw clean`)
 - Test clone pattern: none
 - Stale-schema signal (regex on the gate output): none
 - Slot database recreation: none
@@ -42,7 +42,7 @@ MAVEN_OPTS=-Dmaven.repo.local=<HOME>/.m2/slots/<s>/repository
 JAVA_TOOL_OPTIONS=-Djdk.attach.allowAttachSelf=true
 ```
 
-Each slot needs its own local repository: `mvn install` writes
+Each slot needs its own local repository: `./mvnw install` writes
 `pro.cyberyon.cocounit:*:1.0.0-SNAPSHOT` there, and the ITs start child
 Maven processes that resolve the plugin from it. The child processes
 inherit `MAVEN_OPTS`, so a shared `~/.m2` lets one slot test another
@@ -53,12 +53,12 @@ slot's build.
 - Database preparation: none
 - Versioned seed recipe: the sample projects in `cocounit-maven-plugin-it/src/test/resources/<name>/` (each has a `README.txt` saying what it checks). Default: `junit5-jupiter` (`ATest` depends on `A`, `BTest` on `B`).
 - Launch:
-  1. Build and install the plugin: `mvn -B -ntp install` from the repo root (runs every test; about the length of a CI job).
+  1. Build and install the plugin: `./mvnw -B -ntp install` from the repo root (runs every test; about the length of a CI job).
   2. Copy the sample project out of the tree: `cp -r cocounit-maven-plugin-it/src/test/resources/junit5-jupiter <scratch>/qa-<s>`.
-  3. First run, which runs every test and records dependencies: `mvn -B -ntp -f <scratch>/qa-<s>/pom.xml test`.
+  3. First run, which runs every test and records dependencies: `<repo>/mvnw -B -ntp -f <scratch>/qa-<s>/pom.xml test`.
 - Ports per slot: none
 - Ready when: the first run logs `Cocounit: no dependencies collected yet, all tests are run.`, passes, and leaves `<scratch>/qa-<s>/.cocounit/` with one dependency file per test class.
-- Dependency probes (`<dependency>=<command>`): `jdk=java -version`, `maven=mvn -v`
+- Dependency probes (`<dependency>=<command>`): `jdk=java -version`, `maven=./mvnw -v`
 - Dev sign-in: none
 - Report directory: `<scratch>/qa-<s>/target/` (`cocounit-selection.txt`, `surefire-reports/`)
 
@@ -66,10 +66,10 @@ slot's build.
 
 The probes that show selection works, on the copied project:
 
-1. **Nothing changed:** run `mvn -B -ntp test` again. Expected: the log says `Cocounit: 0 affected test classes to run`, and every class is `skipped` in `target/cocounit-selection.txt`.
+1. **Nothing changed:** run `<repo>/mvnw -B -ntp test` again. Expected: the log says `Cocounit: 0 affected test classes to run`, and every class is `skipped` in `target/cocounit-selection.txt`.
 2. **One class changed:** edit a method body of `src/main/java/p/A.java`, then run again. Expected: `affected p.ATest` and `skipped p.BTest`; Surefire runs only `ATest`.
 3. **Debug info only:** change only a comment in `B.java`. Expected: nothing is affected, because checksums ignore debug info.
-4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `mvn cocounit:clean` removes `.cocounit/`, so the next run executes everything.
+4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `<repo>/mvnw cocounit:clean` removes `.cocounit/`, so the next run executes everything.
 
 For a probe on another stack (JUnit 4, Failsafe, Mockito, parallel,
 modules, method selection), use the matching sample project; its
@@ -77,7 +77,7 @@ modules, method selection), use the matching sample project; its
 number of tests run at each step.
 
 A single IT, after one full `install`:
-`mvn -B -ntp -pl cocounit-maven-plugin-it verify -Dtest=<Name>IT`.
+`./mvnw -B -ntp -pl cocounit-maven-plugin-it verify -Dtest=<Name>IT`.
 
 ## Stop
 
