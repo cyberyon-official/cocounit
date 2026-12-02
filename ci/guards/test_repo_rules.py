@@ -7,9 +7,9 @@ from _repo import ROOT, exists, files, path_like, prose_lines, read, rel
 CLAUDE_MD_CEILING = 5000  # bytes
 
 # Docs that hold rules: they speak in the present, history lives in Git.
-RULE_DOCS = ["CLAUDE.md", "AGENTS.md", "CODING_STANDARDS.md", "CONTEXT.md", "PRODUCT.md", "DESIGN.md",
-             "docs/agents/**/*.md", "docs/ux-writing/**/*.md", "docs/review-checklist.md",
-             "docs/testing.md", "docs/tests-e2e.md"]
+RULE_DOCS = ["CLAUDE.md", "AGENTS.md", "CODING_STANDARDS.md", "CONTEXT.md", "PRODUCT.md",
+             "docs/agents/**/*.md", "docs/review-checklist.md",
+             "docs/testing.md"]
 HISTORY = [
     (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "date"),
     (re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b"), "date"),

@@ -10,16 +10,15 @@ place, and this file stays under 5 kB (guard `claude_md_ceiling`).
 | Before any code | `CODING_STANDARDS.md`, then the `docs/agents/` guide of the domain you touch |
 | To name anything: code, API, database | `CONTEXT.md` |
 | Before settling an architecture question | `docs/adr/README.md` and the decision at hand |
-| Any interface or user-facing text work | `DESIGN.md`, `docs/ux-writing/README.md` |
 | An unclear product case | `PRODUCT.md` |
 | Before any review finding | `docs/review-checklist.md` |
-| Writing or changing a test | `docs/testing.md`, `docs/tests-e2e.md` |
+| Writing or changing a test | `docs/testing.md` |
 | Running the app, doing QA | `.claude/skills/verify/SKILL.md` |
 
 ## Verify
 
 - `python3 ci/check.py` is the merge gate. It runs the steps of
-  `ci/gates.json` (check, lint, test, build), then the guards of
+  `ci/gates.json` (check, test, build), then the guards of
   `ci/guards/`. Red means no merge.
 - A step runs exactly as `ci/gates.json` writes it: no workaround flag
   (skip, retry, single thread). The cause gets fixed.
