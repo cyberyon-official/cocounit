@@ -18,6 +18,9 @@
 package pro.cyberyon.cocounit.it;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -27,6 +30,7 @@ import java.util.regex.Pattern;
 import org.junit.Assert;
 
 import pro.cyberyon.cocounit.Config;
+import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 /**
@@ -78,6 +82,32 @@ public abstract class AbstractJUnit5IT extends AbstractIT {
                           junit.getCommandAsString() + " | " +
                           junit.getOutputAsString(),
                           junit.isSuccess());
-        Assert.assertEquals(junit.getOutputAsString(), expectedNumOfTests, getNumOfTests(junit.getOutput()));
+        Assert.assertEquals(junit.getOutputAsString() + describeDependencies(testdir),
+                            expectedNumOfTests, getNumOfTests(junit.getOutput()));
+    }
+
+    /**
+     * Describes the collected dependencies (to diagnose failures).
+     */
+    private static String describeDependencies(File testdir) {
+        StringBuilder sb = new StringBuilder("\nCollected dependencies:");
+        File[] files = new File(testdir, Names.COCOUNIT_ROOT_DIR_NAME).listFiles();
+        if (files == null) {
+            return sb.append(" none").toString();
+        }
+        Arrays.sort(files);
+        for (File file : files) {
+            sb.append("\n== ").append(file.getName());
+            if (file.isFile()) {
+                try {
+                    for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+                        sb.append("\n   ").append(line);
+                    }
+                } catch (IOException ex) {
+                    sb.append(" (").append(ex).append(")");
+                }
+            }
+        }
+        return sb.toString();
     }
 }

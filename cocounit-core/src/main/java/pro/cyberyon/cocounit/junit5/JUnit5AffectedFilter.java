@@ -66,6 +66,7 @@ public class JUnit5AffectedFilter implements PostDiscoveryFilter {
                 mClassName2Affected.put(className, isAffected);
             }
             if (!isAffected) {
+                JUnit5Suites.recordExcludedTest(descriptor.getUniqueId());
                 return FilterResult.excluded("Not affected by changes (Cocounit)");
             }
             if (Config.JUNIT5_METHOD_SELECTION_V) {
@@ -78,6 +79,7 @@ public class JUnit5AffectedFilter implements PostDiscoveryFilter {
                         mTestName2Affected.put(key, isTestAffected);
                     }
                     if (!isTestAffected) {
+                        JUnit5Suites.recordExcludedTest(descriptor.getUniqueId());
                         return FilterResult.excluded("Test not affected by changes (Cocounit)");
                     }
                 }
