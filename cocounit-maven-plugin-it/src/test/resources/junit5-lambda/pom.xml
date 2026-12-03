@@ -7,7 +7,7 @@
     <version>1.0-SNAPSHOT</version>
 
     <properties>
-      <cocounitVersion>1.0.0-SNAPSHOT</cocounitVersion> <!-- CocounitVersion -->
+      <cocounitVersion>1.0.0</cocounitVersion> <!-- CocounitVersion -->
       <surefireVersion>3.5.2</surefireVersion>
       <junitVersion>5.11.4</junitVersion>
       <!-- Java 8 class files: javac generates accessors for nested classes. -->
