@@ -18,7 +18,7 @@
 package pro.cyberyon.cocounit.monitor;
 
 import java.io.File;
-import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -77,8 +77,6 @@ public final class CoverageMonitor {
     private static final int PROBE_SIZE_MASK = PROBE_ARRAY_SIZE - 1;
     /** Probe array */
     private static final Class<?>[] PROBE_ARRAY = new Class<?>[PROBE_ARRAY_SIZE];
-    // Own array: an id shared with t would skip the hierarchy.
-    private static final Class<?>[] HIERARCHY_PROBE_ARRAY = new Class<?>[PROBE_ARRAY_SIZE];
 
     // FRAMEWORK AND RUNTIME
 
@@ -100,7 +98,6 @@ public final class CoverageMonitor {
             sClasses.clear();
             ClassesCache.clean();
             Arrays.fill(PROBE_ARRAY, null);
-            Arrays.fill(HIERARCHY_PROBE_ARRAY, null);
         } finally {
             sLock.unlock();
         }
@@ -121,7 +118,6 @@ public final class CoverageMonitor {
         sURLs.clear();
         ClassesCache.clean();
         Arrays.fill(PROBE_ARRAY, null);
-        Arrays.fill(HIERARCHY_PROBE_ARRAY, null);
     }
 
     /**
@@ -184,27 +180,13 @@ public final class CoverageMonitor {
         return result.toArray(new String[result.size()]);
     }
 
-    /**
-     * Touch method for a class whose instances are created without
-     * running any constructor (e.g., mocks that Mockito creates with
-     * Objenesis).  Instance methods have no probes (the constructors
-     * have), so the class, its superclasses and its interfaces are
-     * recorded: methods of any of them may run on such instances
-     * (e.g., real methods called on a mock).
-     */
+    /** Records the class, its superclasses and its interfaces. */
     public static void h(Class<?> clz) {
         for (Class<?> c = clz; c != null; c = c.getSuperclass()) {
             t(c);
-            tInterfaces(c.getInterfaces());
-        }
-    }
-
-    /** Records the class hierarchy once per probe. */
-    public static void h(Class<?> clz, int probeId) {
-        int index = probeId & PROBE_SIZE_MASK;
-        if (HIERARCHY_PROBE_ARRAY[index] != clz) {
-            HIERARCHY_PROBE_ARRAY[index] = clz;
-            h(clz);
+            for (Class<?> i : c.getInterfaces()) {
+                t(i);
+            }
         }
     }
 
@@ -237,13 +219,6 @@ public final class CoverageMonitor {
         }
     }
 
-    private static void tInterfaces(Class<?>[] interfaces) {
-        for (Class<?> i : interfaces) {
-            t(i);
-            tInterfaces(i.getInterfaces());
-        }
-    }
-
     /**
      * Touch method. Instrumented code invokes this method to collect class
      * coverage.
@@ -268,6 +243,8 @@ public final class CoverageMonitor {
         } finally {
             sLock.unlock();
         }
+        // Instance methods have no probes, and interfaces run no constructor.
+        h(clz);
 
         String className = clz.getName();
         String resourceName = className.substring(className.lastIndexOf(".") + 1).concat(".class");
@@ -306,57 +283,6 @@ public final class CoverageMonitor {
     }
 
     /**
-     * Touch method for a read of a static field of the given class
-     * (owner in the bytecode).  Records the owner and the class that
-     * declares the field, found as the JVM resolves fields (the owner,
-     * its superinterfaces, then its superclass): all the classes
-     * examined are recorded, as adding the field to any of them would
-     * change the resolution.  If the field cannot be resolved with
-     * reflection, the whole hierarchy of the owner is recorded.
-     */
-    public static void s(Class<?> owner, String fieldName, int probeId) {
-        if (owner == null) {
-            return;
-        }
-        int index = probeId & PROBE_SIZE_MASK;
-        if (PROBE_ARRAY[index] == owner) {
-            return;
-        }
-        PROBE_ARRAY[index] = owner;
-        t(owner);
-        List<Class<?>> examined = new ArrayList<Class<?>>();
-        try {
-            if (!resolveField(owner, fieldName, examined)) {
-                h(owner);
-                return;
-            }
-        } catch (Throwable ex) {
-            // E.g., a type of a field cannot be loaded.
-            h(owner);
-            return;
-        }
-        for (Class<?> clz : examined) {
-            t(clz);
-        }
-    }
-
-    private static boolean resolveField(Class<?> clz, String fieldName, List<Class<?>> examined) {
-        examined.add(clz);
-        for (Field field : clz.getDeclaredFields()) {
-            if (field.getName().equals(fieldName)) {
-                return true;
-            }
-        }
-        for (Class<?> superInterface : clz.getInterfaces()) {
-            if (resolveField(superInterface, fieldName, examined)) {
-                return true;
-            }
-        }
-        Class<?> superClass = clz.getSuperclass();
-        return superClass != null && resolveField(superClass, fieldName, examined);
-    }
-
-    /**
      * Touch method. This method is invoked when a static field is read. We need
      * this method as the type of the filed may be declared private (e.g., inner
      * class), so we need a way to get that type; unfortunately, we cannot use
@@ -377,7 +303,10 @@ public final class CoverageMonitor {
      * See {@link #t(Class, int)} for further comments.
      */
     public static void f(Object o, int probeId) {
-        if (o != null && !(o instanceof Class<?>)) {
+        if (o instanceof Proxy) {
+            // t ignores most proxy classes, hence their interfaces.
+            h(o.getClass());
+        } else if (o != null && !(o instanceof Class<?>)) {
             t(o.getClass(), probeId);
         }
     }
