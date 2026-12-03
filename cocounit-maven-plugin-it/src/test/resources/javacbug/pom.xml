@@ -7,7 +7,7 @@
   <version>1.0-SNAPSHOT</version>
 
   <properties>
-    <cocounitVersion>1.0.0</cocounitVersion> <!-- CocounitVersion -->
+    <cocounitVersion>1.1.0-SNAPSHOT</cocounitVersion> <!-- CocounitVersion -->
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 

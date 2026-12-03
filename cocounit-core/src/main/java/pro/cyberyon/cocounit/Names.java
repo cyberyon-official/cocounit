@@ -22,7 +22,7 @@ package pro.cyberyon.cocounit;
  */
 public final class Names {
     public static final String TOOL_NAME = "Cocounit";
-    public static final String TOOL_VERSION = "1.0.0"; // CocounitVersion
+    public static final String TOOL_VERSION = "1.1.0-SNAPSHOT"; // CocounitVersion
     
     // Configuration.
     public static final String COCOUNIT_ROOT_DIR_NAME = ".cocounit";
