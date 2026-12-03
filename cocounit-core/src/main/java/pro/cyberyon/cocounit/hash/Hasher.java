@@ -38,7 +38,6 @@ import java.util.zip.Checksum;
 
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.util.FileUtil;
-import pro.cyberyon.cocounit.util.LRUMap;
 
 /**
  * Hashing helper. This class helps with hashing (class) files. The class can be
@@ -49,7 +48,7 @@ public class Hasher {
     /** Hash value in case of an error/exception */
     protected static final String ERR_HASH = "-1";
     
-    /** Cache: file->hash (note that we limit the size) */
+    /** Cache: file->hash */
     protected final Map<String, String> path2Hash;
 
     /** Instance of CRC32; not null if used */
@@ -64,8 +63,8 @@ public class Hasher {
     /**
      * Constructor.
      */
-    public Hasher(Algorithm algorithm, int cacheSizes, boolean isSemanticHashing) {
-        this.path2Hash = new LRUMap<String, String>(cacheSizes);
+    public Hasher(Algorithm algorithm, boolean isSemanticHashing) {
+        this.path2Hash = new HashMap<String, String>();
         this.mCRC32 = algorithm.equals(Algorithm.CRC32) ? new CRC32() : null;
         this.mIsSemanticHashing = isSemanticHashing;
 
@@ -276,7 +275,7 @@ public class Hasher {
     // MAIN
 
     public static void main(String[] args) {
-        Hasher hashUtil = new Hasher(Algorithm.CRC32, 1000, true);
+        Hasher hashUtil = new Hasher(Algorithm.CRC32, true);
         String systemEnvHash = hashUtil.hashSystemEnv();
         System.out.println(systemEnvHash);
     }

@@ -23,6 +23,7 @@ import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -35,7 +36,6 @@ import pro.cyberyon.cocounit.hash.Hasher;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
-import pro.cyberyon.cocounit.util.LRUMap;
 
 /**
  * Analyzes regression data to check if resource has been modified.
@@ -75,7 +75,7 @@ public final class DependencyAnalyzer {
     /**
      * Constructor.
      */
-    public DependencyAnalyzer(int cacheSizes, Hasher hasher, Storer storer, String[] excludes, String[] includes) {
+    public DependencyAnalyzer(Hasher hasher, Storer storer, String[] excludes, String[] includes) {
         this.mStorer = storer;
         this.mHasher = hasher;
         this.mExcludes = excludes;
@@ -84,8 +84,8 @@ public final class DependencyAnalyzer {
         this.mRootDir = Config.ROOT_DIR_V;
         this.mDependenciesAppend = Config.DEPENDENCIES_APPEND_V;
 
-        this.mUrlExternalForm2Modified = new LRUMap<String, Boolean>(cacheSizes);
-        this.mFullTestName2Rerun = new LRUMap<String, Boolean>(cacheSizes);
+        this.mUrlExternalForm2Modified = new HashMap<String, Boolean>();
+        this.mFullTestName2Rerun = new HashMap<String, Boolean>();
     }
 
     public synchronized void beginCoverage(String name) {
