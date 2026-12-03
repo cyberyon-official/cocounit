@@ -114,8 +114,8 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
      *
      * @since 1.0.0
      */
-    @Parameter(property = "cocounit.deps")
-    private List<String> deps;
+    @Parameter(property = "cocounit.tracking")
+    private List<String> tracking;
 
     /**
      * Additional options of the selection and of the test JVMs
@@ -143,7 +143,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             "," + Config.FORCE_ALL_N + "=" + forceall +
             "," + Config.FORCE_FAILING_N + "=" + forcefailing +
             "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + methodselection +
-            (deps == null || deps.isEmpty() ? "" : "," + Config.DEPENDENCIES_NIO_N + "=" + String.join(":", deps)) +
+            (tracking == null || tracking.isEmpty() ? "" : "," + Config.DEPENDENCIES_NIO_N + "=" + String.join(":", tracking)) +
             ",root.dir=" + Config.getRootDirURI(parentdir) +
             (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }

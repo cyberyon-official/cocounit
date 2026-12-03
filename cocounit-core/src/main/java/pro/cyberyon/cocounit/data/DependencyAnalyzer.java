@@ -274,10 +274,10 @@ public final class DependencyAnalyzer {
         }
 
         if (!Config.DEPENDENCIES_NIO_V.isEmpty() && !(System.getSecurityManager() instanceof FileRecorder)) {
-            System.err.println("ERROR: Cocounit cannot record the files that tests read (parameter deps):"
+            System.err.println("ERROR: Cocounit cannot record the files that tests read (parameter tracking):"
                     + " its SecurityManager is not installed in this JVM, or a test replaced it."
                     + " On Java 18 to 23, add -Djava.security.manager=allow to the test JVM (Surefire argLine)."
-                    + " From Java 24, remove deps (and dependencies.nio in xargs)."
+                    + " From Java 24, remove tracking (and dependencies.nio in xargs)."
                     + " A test that replaces the SecurityManager must restore it.");
             System.exit(1);
         }
