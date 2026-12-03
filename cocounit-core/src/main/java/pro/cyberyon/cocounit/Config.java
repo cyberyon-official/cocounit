@@ -468,6 +468,7 @@ public final class Config {
         if (packed != null && !packed.equals("")) {
             String[] options = packed.split(OPTION_SEPARATOR);
             for (String opt : options) {
+                if (opt.isEmpty()) continue;
                 String[] keyValue = opt.split("=");
                 if (keyValue.length != 2) throw new RuntimeException("Incorrect argument: " + opt);
                 properties.put(keyValue[0], keyValue[1]);

@@ -73,7 +73,7 @@ public class MavenPluginIT extends AbstractSurefireIT {
         }
     }
 
-    // Only child1, built first, sets hash.algorithm=MD5.
+    // Only child1, built first, sets hash.algorithm=MD5 (with a trailing comma).
     @Test
     public void testXargs() throws Exception {
         String testName = "childrenpom";

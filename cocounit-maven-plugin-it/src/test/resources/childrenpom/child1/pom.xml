@@ -13,7 +13,7 @@
   <version>1.0-SNAPSHOT</version>
 
   <properties>
-    <cocounit.xargs>hash.algorithm=MD5</cocounit.xargs>
+    <cocounit.xargs>hash.algorithm=MD5,</cocounit.xargs>
   </properties>
 
   <build>

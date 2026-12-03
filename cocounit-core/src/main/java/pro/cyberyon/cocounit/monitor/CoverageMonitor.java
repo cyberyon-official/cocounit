@@ -54,6 +54,9 @@ public final class CoverageMonitor {
     private static final String TMP_FILE_PREFIX = "file:/tmp/";
     private static final String TMP_JAR_PREFIX = "jar:file:/tmp/";
 
+    /** Windows counterpart of /tmp; null on other systems */
+    private static final String WINDOWS_TMP_DIR = File.separatorChar == '/' ? null : System.getenv("TMP");
+
     /** Is the program running on Unix machine */
     private static final boolean IS_UNIX;
 
@@ -386,11 +389,14 @@ public final class CoverageMonitor {
     private static boolean filterFile(String absolutePath) {
         // Note that we ignore /dev/* files; this was inspired by /dev/random
         // that cannot be hashed as the file has no end :).
+        // On Windows, devices and named pipes start with \\.\ (like /dev/)
         return (absolutePath.contains(Config.ROOT_DIR_V)
-                || absolutePath.contains("/" + Names.COCOUNIT_ROOT_DIR_NAME)
+                || absolutePath.contains(File.separator + Names.COCOUNIT_ROOT_DIR_NAME)
                 || absolutePath.contains("junitvmwatcher")
                 // || absolutePath.endsWith(".class")
-                || absolutePath.startsWith("/dev/"));
+                || absolutePath.startsWith("/dev/")
+                || absolutePath.startsWith("\\\\.\\")
+                || (WINDOWS_TMP_DIR != null && absolutePath.startsWith(WINDOWS_TMP_DIR)));
     }
 
     private static boolean filterURL(String externalForm) {
