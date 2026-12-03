@@ -107,14 +107,15 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     private boolean methodselection;
 
     /**
-     * Records the files that tests read, so a test runs again when one
-     * of them changes.  On Java 18 to 23, the test JVM needs
-     * -Djava.security.manager=allow.  Not available from Java 24.
+     * Extensions of the files (e.g., json) to record when tests read
+     * them, so a test runs again when one of them changes.  On Java 18
+     * to 23, the test JVM needs -Djava.security.manager=allow.  Not
+     * available from Java 24.
      *
      * @since 1.0.0
      */
-    @Parameter(property = "cocounit.deps", defaultValue = "false")
-    private boolean deps;
+    @Parameter(property = "cocounit.deps")
+    private List<String> deps;
 
     /**
      * Additional options of the selection and of the test JVMs
@@ -142,7 +143,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             "," + Config.FORCE_ALL_N + "=" + forceall +
             "," + Config.FORCE_FAILING_N + "=" + forcefailing +
             "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + methodselection +
-            "," + Config.DEPENDENCIES_NIO_N + "=" + deps +
+            (deps == null || deps.isEmpty() ? "" : "," + Config.DEPENDENCIES_NIO_N + "=" + String.join(":", deps)) +
             ",root.dir=" + Config.getRootDirURI(parentdir) +
             (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }

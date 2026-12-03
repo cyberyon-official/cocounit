@@ -19,11 +19,11 @@ A class file or other file a test class used while it ran, recorded with its che
 _Avoid_: coverage, impacted file
 
 **Checksum**:
-The hash of a dependency's content (CRC32 or MD5); for class files, computed without debug info by default, so a change to comments or line numbers changes nothing. It also depends on `deps`: turning it on or off affects every test class.
+The hash of a dependency's content (CRC32 or MD5); for class files, computed without debug info by default, so a change to comments or line numbers changes nothing. It also depends on `deps`: changing it affects every test class.
 _Avoid_: hash value, fingerprint
 
 **File dependency**:
-A file a test class read while it ran, recorded as a dependency only when `deps` is on.
+A file a test class read while it ran, recorded as a dependency only when `deps` lists its extension.
 
 **Dependency file**:
 The record of one test class's dependencies, in the module's `.cocounit` directory.

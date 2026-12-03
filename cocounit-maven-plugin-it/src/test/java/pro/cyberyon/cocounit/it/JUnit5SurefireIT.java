@@ -39,7 +39,7 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     private static final String FAILING = "junit5-failing";
     private static final String VINTAGE = "junit5-vintage";
 
-    private static final String DEPS = "-Dcocounit.deps=true";
+    private static final String DEPS = "-Dcocounit.deps=json,txt";
 
     /** Number of tests in junit5-jupiter project */
     private static final int JUPITER_ALL = 5;
@@ -158,6 +158,10 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
             executeCleanTestStep(JUPITER, 0, 0, DEPS);
             write(readme, original + "2");
             executeCleanTestStep(JUPITER, 0, JUPITER_ALL - JUPITER_ATEST, DEPS);
+            // Other extensions: all tests run once, then README.txt is ignored.
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, "-Dcocounit.deps=json");
+            write(readme, original + "3");
+            executeCleanTestStep(JUPITER, 0, 0, "-Dcocounit.deps=json");
         } finally {
             write(readme, original);
         }
@@ -174,7 +178,7 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         String output = maven.getOutputAsString();
         Assert.assertEquals(output, 1, maven.getExitStatus());
         Assert.assertTrue(output, output.contains("add -Djava.security.manager=allow"));
-        Assert.assertTrue(output, output.contains("From Java 24, turn deps off"));
+        Assert.assertTrue(output, output.contains("From Java 24, remove deps"));
     }
 
     // INTERNAL

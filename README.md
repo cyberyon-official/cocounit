@@ -51,7 +51,7 @@ Dependencies are stored in the `.cocounit` directory of each module.
 | `forceall` (`cocounit.forceall`) | `false` | Run all tests (dependencies are still collected). |
 | `forcefailing` (`cocounit.forcefailing`) | `false` | Also run tests that failed last time, even if not affected. |
 | `methodselection` (`cocounit.methodselection`) | `false` | Experimental: select JUnit 5+ test methods (see below). |
-| `deps` (`cocounit.deps`) | `false` | Record the files that tests read, so a test runs again when one of them changes (see [Java](#java)). |
+| `deps` (`cocounit.deps`) | | Extensions of the files to record when tests read them, so a test runs again when one of them changes (see [File dependencies](#file-dependencies)). |
 | `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory. |
 | `xargs` (`cocounit.xargs`) | | Additional options of the selection and the test JVMs, e.g. `hash.algorithm=MD5,debug=true`. They override the parameters. |
 
@@ -100,6 +100,29 @@ skipped p.BTest
 Test classes without collected dependencies (e.g., new ones) always
 run and are not listed.  Run Maven with `-X` to also log the list.
 
+### File dependencies
+
+By default, only classes are dependencies.  To also run a test again
+when a data file it reads changes, list the extensions of these files:
+
+```xml
+<configuration>
+  <deps>
+    <extension>json</extension>
+    <extension>xml</extension>
+  </deps>
+</configuration>
+```
+
+or use `-Dcocounit.deps=json,xml`.  Leave out files that tests write
+(e.g., logs): they change at each run.  Changing the list runs all
+tests once.
+
+Cocounit installs a SecurityManager in the test JVM for this: on Java 18
+to 23, add `-Djava.security.manager=allow` to the `argLine` of Surefire;
+from Java 24 (JEP 486), remove `deps`.  When the SecurityManager cannot
+be installed, the build fails.
+
 ### Java
 
 On Java 11+, Cocounit attaches its agent to the Maven JVM, which
@@ -108,12 +131,6 @@ requires:
 ```
 JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" mvn ...
 ```
-
-The `deps` parameter (file dependencies) installs a SecurityManager in
-the test JVM: on Java 18 to 23, add `-Djava.security.manager=allow` to
-the `argLine` of Surefire; from Java 24 (JEP 486), turn `deps` off.
-When the SecurityManager cannot be installed, the build fails.
-Turning `deps` on or off runs all tests once.
 
 Cocounit instruments class files up to the newest version supported by
 the ASM release it embeds (`asm.version` in `cocounit-core/pom.xml`).

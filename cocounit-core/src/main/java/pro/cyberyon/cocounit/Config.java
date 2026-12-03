@@ -133,17 +133,9 @@ public final class Config {
     public static Pattern DEPENDENCIES_CLASSES_INSTRUMENT_V = null;
     protected static final String DEPENDENCIES_CLASSES_INSTRUMENT_N = "dependencies.classes.instrument";
 
-    @Opt(desc = "Enable/disable collecting file dependencies.")
-    public static boolean DEPENDENCIES_NIO_V = false;
+    @Opt(desc = "Extensions of the files to collect as dependencies, separated by ':' (none if empty).")
+    public static String DEPENDENCIES_NIO_V = "";
     public static final String DEPENDENCIES_NIO_N = "dependencies.nio";
-
-    @Opt(desc = "Pattern that describe files to exclude.")
-    public static Pattern DEPENDENCIES_NIO_EXCLUDES_V = null;
-    protected static final String DEPENDENCIES_NIO_EXCLUDES_N = "dependencies.nio.excludes";
-
-    @Opt(desc = "Pattern that describes files to include.")
-    public static Pattern DEPENDENCIES_NIO_INCLUDES_V = null;
-    protected static final String DEPENDENCIES_NIO_INCLUDES_N = "dependencies.nio.includes";
 
     // OPTIMIZATIONS
 
@@ -296,6 +288,7 @@ public final class Config {
         HASH_ALGORITHM_V = Hasher.Algorithm.fromString(props.getProperty(HASH_ALGORITHM_N));
         HASH_WITHOUT_DEBUGINFO_V = getBoolean(props, HASH_WITHOUT_DEBUGINFO_N, true);
         X_SAVE_HASHER_CACHE_V = getBoolean(props, X_SAVE_HASHER_CACHE_N, false);
+        DEPENDENCIES_NIO_V = getString(props, DEPENDENCIES_NIO_N, "");
         DEPENDENCIES_INCLUDE_WELLKNOWN_V = getBoolean(props, DEPENDENCIES_INCLUDE_WELLKNOWN_N, DEPENDENCIES_INCLUDE_WELLKNOWN_V);
         X_ENABLED_V = getBoolean(props, X_ENABLED_N, X_ENABLED_V);
         X_LOG_RUNS_V = getBoolean(props, X_LOG_RUNS_N, X_LOG_RUNS_V);
@@ -312,9 +305,6 @@ public final class Config {
         X_IGNORE_ALL_TESTS_V = getBoolean(props, X_IGNORE_ALL_TESTS_N, X_IGNORE_ALL_TESTS_V);
         DEPENDENCIES_APPEND_V = getBoolean(props, DEPENDENCIES_APPEND_N, DEPENDENCIES_APPEND_V);
         X_SAVE_INSTRUMENTED_CODE_V = getBoolean(props, X_SAVE_INSTRUMENTED_CODE_N, X_SAVE_INSTRUMENTED_CODE_V);
-        DEPENDENCIES_NIO_V = getBoolean(props, DEPENDENCIES_NIO_N, DEPENDENCIES_NIO_V);
-        DEPENDENCIES_NIO_INCLUDES_V = getPattern(props, DEPENDENCIES_NIO_INCLUDES_N, DEPENDENCIES_NIO_INCLUDES_V);
-        DEPENDENCIES_NIO_EXCLUDES_V = getPattern(props, DEPENDENCIES_NIO_EXCLUDES_N, DEPENDENCIES_NIO_EXCLUDES_V);
     }
 
     /**

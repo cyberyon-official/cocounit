@@ -21,7 +21,6 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.net.InetAddress;
 import java.security.Permission;
-import java.util.regex.Pattern;
 
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
@@ -35,33 +34,20 @@ public class FileRecorder extends SecurityManager {
     /** Name of this class */
     private static final String MY_NAME = FileRecorder.class.getCanonicalName();
 
-    /** Pattern that describes files to exclude */
-    private final Pattern mExcludes;
-
-    /** Pattern that describes files to include */
-    private final Pattern mIncludes;
+    /** Extensions of the files to record */
+    private final String[] mExtensions;
 
     /** Current working directory */
     private final String mCwd;
 
     /**
      * Constructor.
-     */
-    public FileRecorder() {
-        this(null, null);
-    }
-
-    /**
-     * Constructor.
      * 
-     * @param includes
-     *            Pattern that describes files to include
-     * @param excludes
-     *            Pattern that describes files to exclude
+     * @param extensions
+     *            Extensions of the files to record
      */
-    public FileRecorder(Pattern includes, Pattern excludes) {
-        this.mIncludes = includes;
-        this.mExcludes = excludes;
+    public FileRecorder(String[] extensions) {
+        this.mExtensions = extensions;
         this.mCwd = System.getProperty("user.dir");
     }
 
@@ -228,13 +214,13 @@ public class FileRecorder extends SecurityManager {
      * @return True if file should be recorded, false otherwise
      */
     protected boolean isRelevant(String file) {
-        if (mExcludes != null && mExcludes.matcher(file).find()) {
-            return false;
+        int dot = file.lastIndexOf('.');
+        for (String extension : mExtensions) {
+            if (file.substring(dot + 1).equalsIgnoreCase(extension)) {
+                return true;
+            }
         }
-        if (mIncludes != null && !mIncludes.matcher(file).find()) {
-            return false;
-        }
-        return true;
+        return false;
     }
 
     private static boolean isOnStack(int moreThan, String canonicalName) {
