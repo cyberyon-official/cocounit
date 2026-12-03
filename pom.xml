@@ -60,17 +60,6 @@
     </contributor>
   </contributors>
 
-  <distributionManagement>
-    <snapshotRepository>
-      <id>ossrh</id>
-      <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-    </snapshotRepository>
-    <repository>
-      <id>sonatype</id>
-      <url>https://oss.sonatype.org/service/local/staging/deploy/maven2</url>
-    </repository>
-  </distributionManagement>
-
   <modules>
     <module>cocounit-maven-plugin</module>
     <module>cocounit-core</module>
@@ -123,7 +112,7 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-gpg-plugin</artifactId>
-            <version>1.5</version>
+            <version>3.2.8</version>
             <executions>
               <execution>
                 <id>sign-artifacts</id>
@@ -135,7 +124,21 @@
             </executions>
           </plugin>
 
-          <!-- Pack javadoc -->
+          <!-- Upload to the Central Portal as one unpublished deployment -->
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <excludeArtifacts>
+                <artifact>cocounit-core-it</artifact>
+                <artifact>cocounit-maven-plugin-it</artifact>
+              </excludeArtifacts>
+            </configuration>
+          </plugin>
+
+          <!-- Central requires a javadoc jar; no API docs are published -->
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-jar-plugin</artifactId>
@@ -152,9 +155,9 @@
                     <addMavenDescriptor>false</addMavenDescriptor>
                   </archive>
                   <classifier>javadoc</classifier>
-                  <classesDirectory>${basedir}/src</classesDirectory>
+                  <classesDirectory>${maven.multiModuleProjectDirectory}</classesDirectory>
                   <includes>
-                    <include>**/*README.txt</include>
+                    <include>README.md</include>
                   </includes>
                 </configuration>
               </execution>
@@ -184,11 +187,6 @@
           <plugin>
             <artifactId>maven-source-plugin</artifactId>
             <version>2.3</version>
-            <configuration>
-              <excludes>
-                <exclude>**/*.java</exclude>
-              </excludes>
-            </configuration>
             <executions>
               <execution>
                 <id>attach-sources</id>

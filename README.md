@@ -21,7 +21,8 @@ Java 25).
 
 Add the plugin to your build and run `mvn test` (or `mvn verify`) as
 usual: the first run executes all tests, the next ones only the tests
-affected by the changes.
+affected by the changes. The plugin is on Maven Central: no repository
+to add.
 
 ```xml
 <plugin>
@@ -175,8 +176,19 @@ selected per class.
 
 ## Developing
 
+A JDK is enough: the Maven Wrapper downloads the pinned Maven 3.9 on
+its first run, and the integration tests run their child builds with
+it too.
+
 ```
-JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" mvn install
+JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ./mvnw install
+```
+
+From Windows `cmd`:
+
+```
+set JAVA_TOOL_OPTIONS=-Djdk.attach.allowAttachSelf=true
+mvnw.cmd install
 ```
 
 Add `-Djava.security.manager=allow` to `JAVA_TOOL_OPTIONS` on Java 18
@@ -197,6 +209,14 @@ python3 ci/check.py --guards # guards only
 ```
 
 Instructions for agents and humans start from `CLAUDE.md`.
+
+## Release
+
+1. Have a Central Portal account owning the `pro.cyberyon` namespace and a GPG key published on a key server.
+2. Add a `<server>` with id `central` and your Portal user token to `~/.m2/settings.xml`.
+3. Set the release version on every line marked `CocounitVersion` (`git grep -l CocounitVersion`).
+4. Run `./mvnw -P release clean deploy` with the `JAVA_TOOL_OPTIONS` of "Developing".
+5. On central.sonatype.com, check the validated deployment holds `cocounit-parent`, `cocounit-core` and `cocounit-maven-plugin`, then press Publish.
 
 ## Credits
 

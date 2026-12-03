@@ -41,9 +41,6 @@ public class InstantiatorMethodVisitor extends MethodVisitor {
     /** Descriptor of the instrumented methods */
     private static final String INSTANTIATOR_OF_DESC = "(Ljava/lang/Class;)Lorg/objenesis/instantiator/ObjectInstantiator;";
 
-    /** Name of the touch method for constructor-less instances */
-    private static final String HIERARCHY_TOUCH_MNAME = "h";
-
     /**
      * Returns true if the given (non-static) method receives, as its
      * first argument, a class to instantiate without constructor.
@@ -64,7 +61,7 @@ public class InstantiatorMethodVisitor extends MethodVisitor {
     public void visitCode() {
         super.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM, HIERARCHY_TOUCH_MNAME,
-                "(Ljava/lang/Class;)V", false);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM, Instr.COVERAGE_MONITOR_HIERARCHY_MNAME,
+                Instr.CLASS_V_DESC, false);
     }
 }

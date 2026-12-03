@@ -77,6 +77,8 @@ public final class CoverageMonitor {
     private static final int PROBE_SIZE_MASK = PROBE_ARRAY_SIZE - 1;
     /** Probe array */
     private static final Class<?>[] PROBE_ARRAY = new Class<?>[PROBE_ARRAY_SIZE];
+    // Own array: an id shared with t would skip the hierarchy.
+    private static final Class<?>[] HIERARCHY_PROBE_ARRAY = new Class<?>[PROBE_ARRAY_SIZE];
 
     // FRAMEWORK AND RUNTIME
 
@@ -98,6 +100,7 @@ public final class CoverageMonitor {
             sClasses.clear();
             ClassesCache.clean();
             Arrays.fill(PROBE_ARRAY, null);
+            Arrays.fill(HIERARCHY_PROBE_ARRAY, null);
         } finally {
             sLock.unlock();
         }
@@ -118,6 +121,7 @@ public final class CoverageMonitor {
         sURLs.clear();
         ClassesCache.clean();
         Arrays.fill(PROBE_ARRAY, null);
+        Arrays.fill(HIERARCHY_PROBE_ARRAY, null);
     }
 
     /**
@@ -192,6 +196,15 @@ public final class CoverageMonitor {
         for (Class<?> c = clz; c != null; c = c.getSuperclass()) {
             t(c);
             tInterfaces(c.getInterfaces());
+        }
+    }
+
+    /** Records the class hierarchy once per probe. */
+    public static void h(Class<?> clz, int probeId) {
+        int index = probeId & PROBE_SIZE_MASK;
+        if (HIERARCHY_PROBE_ARRAY[index] != clz) {
+            HIERARCHY_PROBE_ARRAY[index] = clz;
+            h(clz);
         }
     }
 
