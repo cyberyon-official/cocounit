@@ -44,7 +44,6 @@ public final class Instr {
     public static final String STRING_CLASS_DESC = "(Ljava/lang/String;)Ljava/lang/Class;";
     public static final String CLASS_V_DESC = "(Ljava/lang/Class;)V";
     public static final String CLASS_I_V_DESC = "(Ljava/lang/Class;I)V";
-    public static final String CLASS_STRING_I_V_DESC = "(Ljava/lang/Class;Ljava/lang/String;I)V";
     public static final String STRING_V_DESC = "(Ljava/lang/String;)V";
     public static final String OBJECT_V_DESC = "(Ljava/lang/Object;)V";
     public static final String OBJECT_I_V_DESC = "(Ljava/lang/Object;I)V";
@@ -69,8 +68,6 @@ public final class Instr {
     public static final String COVERAGE_MONITOR_MNAME = "t";
     /** Coverage monitor method name for field accesses */
     public static final String COVERAGE_MONITOR_FIELD_MNAME = "f";
-    /** Coverage monitor method name for accesses to static fields of other classes */
-    public static final String COVERAGE_MONITOR_STATIC_FIELD_MNAME = "s";
     /** Coverage monitor method name for a class with its hierarchy */
     public static final String COVERAGE_MONITOR_HIERARCHY_MNAME = "h";
 

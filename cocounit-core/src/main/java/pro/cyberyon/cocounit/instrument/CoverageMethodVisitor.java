@@ -150,7 +150,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         } else {
             // Static methods of interfaces are not inherited.
             if (opcode == Opcodes.INVOKESTATIC && !itf) {
-                insertHInvocation0(owner);
+                insertTInvocation0(owner, mProbeCounter.incrementAndGet());
             }
             mv.visitMethodInsn(opcode, owner, name, desc, itf);
         }
@@ -164,39 +164,18 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         if (opcode == Opcodes.GETSTATIC/* || opcode == Opcodes.PUTSTATIC */) {
             String className = Types.descToInternalName(desc);
             // Collect declaring class.
-            if (!Types.isPrimitiveDesc(desc) && !className.equals(mClassName)
-                    && !Types.isIgnorableBinName(className)) {
+            if (!Types.isPrimitiveDesc(desc) && !Types.isIgnorableBinName(className)) {
                 insertFInvocation(owner, name, desc);
             }
-            // Collect the owner of the field, and the class that declares
-            // the field, which may be a superclass or an interface of the
-            // owner (e.g., C.f where interface I, implemented by C,
-            // declares f): the owner is not even initialized then, so
-            // the declaring class is recorded by its static initializer
-            // only in the first test that reads the field (upstream
-            // Ekstazi issue #4).  The declaring class is resolved at run
-            // time, unless the owner is the visited class and declares
-            // the field.
-            if (!owner.equals(mClassName)) {
-                insertSInvocation0(owner, name);
-            } else if (mDeclaredFieldNames != null && !mDeclaredFieldNames.contains(name)) {
-                insertSInvocation0(owner, name);
+            // A supertype of the owner may declare the field.
+            // Its initializer records it in the first test only.
+            if (!owner.equals(mClassName)
+                    || (mDeclaredFieldNames != null && !mDeclaredFieldNames.contains(name))) {
+                insertTInvocation0(owner, mProbeCounter.incrementAndGet());
             }
         }
         mv.visitFieldInsn(opcode, owner, name, desc);
     }
-
-    // Reasoning during ICSE14 submission showed that we need not instrument
-    // checkcast or instanceof.
-    // @Override
-    // public void visitTypeInsn(int opcode, String type) {
-    // // Support for interfaces/annotations
-    // if (opcode == Opcodes.CHECKCAST && !type.startsWith("[")) {
-    // /* || opcode == Opcodes.INSTANCEOF */
-    // insertTInvocation0(type);
-    // }
-    // mv.visitTypeInsn(opcode, type);
-    // }
 
     /**
      * This method is part of an optimization. Whenever we encounter a new
@@ -231,36 +210,6 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         loadProbeValue(probeId);
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
                 Instr.COVERAGE_MONITOR_MNAME, Instr.CLASS_I_V_DESC, false);
-    }
-
-    /**
-     * Inserts an invocation of the monitor that records the owner of a
-     * static field and the class that declares the field.
-     */
-    private void insertSInvocation0(String owner, String fieldName) {
-        // Check if the field has been seen since the last label.
-        if (!mSeenClasses.add(owner + "#" + fieldName) || Types.isIgnorableInternalName(owner)) {
-            return;
-        }
-        // The owner is recorded too.
-        mSeenClasses.add(owner);
-        mv.visitLdcInsn(Type.getType("L" + owner + ";"));
-        mv.visitLdcInsn(fieldName);
-        loadProbeValue(mProbeCounter.incrementAndGet());
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                Instr.COVERAGE_MONITOR_STATIC_FIELD_MNAME, Instr.CLASS_STRING_I_V_DESC, false);
-    }
-
-    // A hiding method in any superclass changes the target.
-    private void insertHInvocation0(String owner) {
-        if (!mSeenClasses.add(owner + "#h") || Types.isIgnorableInternalName(owner)) {
-            return;
-        }
-        mSeenClasses.add(owner);
-        mv.visitLdcInsn(Type.getType("L" + owner + ";"));
-        loadProbeValue(mProbeCounter.incrementAndGet());
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                Instr.COVERAGE_MONITOR_HIERARCHY_MNAME, Instr.CLASS_I_V_DESC, false);
     }
 
     protected void insertFInvocation(String owner, String name, String desc) {
