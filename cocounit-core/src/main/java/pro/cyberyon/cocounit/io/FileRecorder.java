@@ -27,7 +27,7 @@ import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
 
 /*
- * Considering to use for monitoring used files. This class is Linux specific.
+ * Considering to use for monitoring used files.
  */
 @Research
 public class FileRecorder extends SecurityManager {
@@ -214,8 +214,8 @@ public class FileRecorder extends SecurityManager {
      * @return True if file name is absolute path, false otherwise
      */
     protected boolean isAbsolutePath(String file) {
-        // Linux specific
-        return (file.length() > 0 && file.charAt(0) == '/');
+        // On Windows, "\dir" is not absolute, but not relative to mCwd either.
+        return new File(file).isAbsolute() || file.startsWith(File.separator);
     }
 
     /**
