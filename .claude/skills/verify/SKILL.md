@@ -43,7 +43,7 @@ JAVA_TOOL_OPTIONS=-Djdk.attach.allowAttachSelf=true
 ```
 
 Each slot needs its own local repository: `./mvnw install` writes
-`pro.cyberyon.cocounit:*:1.0.0-SNAPSHOT` there, and the ITs start child
+`pro.cyberyon.cocounit:*` there, and the ITs start child
 Maven processes that resolve the plugin from it. The child processes
 inherit `MAVEN_OPTS`, so a shared `~/.m2` lets one slot test another
 slot's build.
