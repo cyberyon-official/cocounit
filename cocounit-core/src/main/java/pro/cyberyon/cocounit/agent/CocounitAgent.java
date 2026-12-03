@@ -30,7 +30,6 @@ import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.io.FileRecorder;
 import pro.cyberyon.cocounit.junit.JUnitCFT;
 import pro.cyberyon.cocounit.junit5.JUnit5Support;
-import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.maven.MavenCFT;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 
@@ -194,12 +193,7 @@ public class CocounitAgent {
                     System.setSecurityManager(new FileRecorder(Config.DEPENDENCIES_NIO_INCLUDES_V,
                             Config.DEPENDENCIES_NIO_EXCLUDES_V));
                 } catch (UnsupportedOperationException ex) {
-                    // Java 18-23 require -Djava.security.manager=allow,
-                    // and Java 24+ cannot install a SecurityManager
-                    // (JEP 486).
-                    Log.e("Cocounit cannot collect file dependencies (" + Config.DEPENDENCIES_NIO_N
-                            + "): a SecurityManager cannot be installed on this JVM"
-                            + " (use -Djava.security.manager=allow on Java 18-23; not supported on Java 24+).");
+                    // DependencyAnalyzer reports it, once Surefire shows the output.
                 }
             }
         }

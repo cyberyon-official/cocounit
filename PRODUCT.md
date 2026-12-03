@@ -12,6 +12,6 @@ the tests that a change can break.
 - **Adding the plugin is the only setup.** `mvn test` and `mvn verify` work as before: the first run executes all tests, the next ones the selection. Cocounit adjusts Surefire itself (for example `useSystemClassLoader`) and says so in a warning.
 - **Every selection is visible.** Each run logs a summary and writes the selection report, so a user can see why a test did or did not run.
 - **The user can always run everything.** `skipme` disables Cocounit, `forceall` runs all tests while still collecting dependencies, and `mvn cocounit:clean` forgets the collected dependencies.
-- **Configuration is layered.** Plugin parameters override the module's `.cocounitrc`, which overrides the one in the user home directory.
+- **Configuration lives in the Maven build.** The plugin parameters, also settable as Maven properties, and `xargs`, which overrides them, are the only configuration, so the selection and the test JVMs use the same options.
 - **Cocounit is inactive unless its agent runs.** Its JUnit listener and filter, registered through `ServiceLoader`, do nothing without the agent, so the jar on a classpath changes no other build.
 - **Compatibility is part of the product.** The README lists the Java (8 to 25), JUnit and Surefire versions the integration tests cover, because users choose Cocounit for the build they already have.

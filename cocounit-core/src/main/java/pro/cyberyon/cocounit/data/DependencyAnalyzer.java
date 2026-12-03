@@ -33,6 +33,7 @@ import java.util.TreeSet;
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.hash.Hasher;
+import pro.cyberyon.cocounit.io.FileRecorder;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
@@ -60,12 +61,6 @@ public final class DependencyAnalyzer {
     /** Hasher */
     private final Hasher mHasher;
 
-    /** A test (full name) that starts with any element in array is always run */
-    private final String[] mExcludes;
-
-    /** A test (full name) that starts with any element in array is run with Tool */
-    private final String[] mIncludes;
-
     /** root.dir */
     private final String mRootDir;
     
@@ -75,11 +70,9 @@ public final class DependencyAnalyzer {
     /**
      * Constructor.
      */
-    public DependencyAnalyzer(Hasher hasher, Storer storer, String[] excludes, String[] includes) {
+    public DependencyAnalyzer(Hasher hasher, Storer storer) {
         this.mStorer = storer;
         this.mHasher = hasher;
-        this.mExcludes = excludes;
-        this.mIncludes = includes;
 
         this.mRootDir = Config.ROOT_DIR_V;
         this.mDependenciesAppend = Config.DEPENDENCIES_APPEND_V;
@@ -280,17 +273,13 @@ public final class DependencyAnalyzer {
             CoverageMonitor.clean();
         }
 
-        // Check if test is included (note that we do not record info).
-        if (!isIncluded(fullMethodName)) {
-            return true;
-        }
-        
-        // Check if test should be always run.
-        if (isExcluded(fullMethodName)) {
-            if (isRecordAffectedOutcome) {
-                recordTestAffectedOutcome(fullMethodName, true);
-            }
-            return true;
+        if (Config.DEPENDENCIES_NIO_V && !(System.getSecurityManager() instanceof FileRecorder)) {
+            System.err.println("ERROR: Cocounit cannot record the files that tests read (parameter deps):"
+                    + " its SecurityManager is not installed in this JVM, or a test replaced it."
+                    + " On Java 18 to 23, add -Djava.security.manager=allow to the test JVM (Surefire argLine)."
+                    + " From Java 24, turn deps off (and dependencies.nio in xargs)."
+                    + " A test that replaces the SecurityManager must restore it.");
+            System.exit(1);
         }
 
         // Check if test has been seen; this can happen when a test is in
@@ -325,36 +314,6 @@ public final class DependencyAnalyzer {
         return isAffected;
     }
     
-    private boolean isIncluded(String fullMethodName) {
-        boolean isIncluded = false;
-        if (mIncludes != null) {
-            for (String s : mIncludes) {
-                if (fullMethodName.startsWith(s)) {
-                    isIncluded = true;
-                    break;
-                }
-            }
-        } else {
-            isIncluded = true;
-        }
-        return isIncluded;
-    }
-
-    /**
-     * Checks if user requested that the given name is always run. True if this
-     * name has to be always run, false otherwise.
-     */
-    private boolean isExcluded(String fullMethodName) {
-        if (mExcludes != null) {
-            for (String s : mExcludes) {
-                if (fullMethodName.startsWith(s)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     private String[] extractExternalForms(Set<RegData> regData) {
         String[] externalForms = new String[regData.size()];
         int i = 0;

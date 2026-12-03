@@ -18,7 +18,6 @@
 package pro.cyberyon.cocounit.it;
 
 import org.junit.Assert;
-import org.junit.Before;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.Names;
@@ -33,14 +32,6 @@ import java.util.Set;
  * Top of the hierarchy for some integration tests.
  */
 public abstract class AbstractIT {
-
-    @Before
-    public void setUp() {
-        // Make sure that .cocounitrc is not in $HOME because it can
-        // impact configuration of our execution.
-        File cocounitrc = new File(System.getProperty("user.home") + System.getProperty("file.separator") + Names.COCOUNIT_CONFIG_FILE);
-        cocounitrc.delete();
-    }
 
     protected final File getTestDir(String testName) throws Exception {
         URL url = getClass().getResource("/" + testName + "/README.txt");

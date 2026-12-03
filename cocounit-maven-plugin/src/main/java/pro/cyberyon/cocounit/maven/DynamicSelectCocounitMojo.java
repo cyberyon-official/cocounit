@@ -83,23 +83,12 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         // Try to attach agent that will modify Surefire.
         if (AgentLoader.loadCocounitAgent()) {
             // Prepare initial list of options and set property.
-            System.setProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, prepareCocounitOptions());
+            System.setProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, getOptions());
             // Find non affected classes and set property.
             List<String> nonAffectedClasses = computeNonAffectedClasses();
             System.setProperty(AbstractMojoInterceptor.EXCLUDES_INTERNAL_PROP, Arrays.toString(nonAffectedClasses.toArray(new String[0])));
         } else {
             throw new MojoExecutionException("Cocounit cannot attach to the JVM, please specify Cocounit 'restore' explicitly.");
         }
-    }
-
-    /**
-     * Prepares option for Cocounit (mostly from pom configuration).
-     * Note that some other options (e.g., "mode" or path to the
-     * agent) are prepared when Surefire starts execution.
-     */
-    private String prepareCocounitOptions() {
-        return getParameterOptions() +
-            "," + getRootDirOption() +
-            (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }
 }

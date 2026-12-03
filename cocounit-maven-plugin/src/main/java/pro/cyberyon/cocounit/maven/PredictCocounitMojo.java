@@ -23,8 +23,6 @@ import org.apache.maven.plugins.annotations.Mojo;
 
 import java.util.List;
 
-import pro.cyberyon.cocounit.Config;
-
 /**
  * The ultimate goal for this Mojo is to predict execution time.  At
  * the moment this Mojo only prints classes that are not being
@@ -38,19 +36,11 @@ public class PredictCocounitMojo extends StaticSelectCocounitMojo {
 
     public void execute() throws MojoExecutionException {
         // Prepare initial list of options and set property.
-        System.setProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, prepareCocounitOptions());
+        System.setProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, getOptions());
         // Find non affected classes and print.
         List<String> nonAffectedClasses = computeNonAffectedClasses();
         for (String name : nonAffectedClasses) {
             getLog().info(NON_AFFECTED_PREFIX + " " + name);
         }
-    }
-
-    /**
-     * Prepares option for Cocounit.
-     */
-    private String prepareCocounitOptions() {
-        return getRootDirOption() +
-            (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }
 }
