@@ -51,19 +51,31 @@ Dependencies are stored in the `.cocounit` directory of each module.
 | `forceall` (`cocounit.forceall`) | `false` | Run all tests (dependencies are still collected). |
 | `forcefailing` (`cocounit.forcefailing`) | `false` | Also run tests that failed last time, even if not affected. |
 | `methodselection` (`cocounit.methodselection`) | `false` | Experimental: select JUnit 5+ test methods (see below). |
+| `deps` (`cocounit.deps`) | `false` | Record the files that tests read, so a test runs again when one of them changes (see [Java](#java)). |
 | `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory. |
-| `xargs` (`cocounit.xargs`) | | Additional options for the Cocounit agent. |
+| `xargs` (`cocounit.xargs`) | | Additional options of the selection and the test JVMs, e.g. `hash.algorithm=MD5,debug=true`. They override the parameters. |
 
-When `forceall`, `forcefailing` or `methodselection` is not set, the
-corresponding option of the `.cocounitrc` configuration files is used
-(`force.all`, `force.failing` and `junit5.method.selection`): the file
-in the user home directory, overridden by the file in the module base
-directory.  For example, to always rerun failing tests:
+These parameters are the only configuration.  To set a default for all
+your projects, set the property in `~/.m2/settings.xml`.  For example,
+to always rerun failing tests:
 
+```xml
+<settings>
+  <profiles>
+    <profile>
+      <id>cocounit</id>
+      <properties>
+        <cocounit.forcefailing>true</cocounit.forcefailing>
+      </properties>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>cocounit</activeProfile>
+  </activeProfiles>
+</settings>
 ```
-# ~/.cocounitrc
-force.failing=true
-```
+
+A value in the `<configuration>` of the plugin overrides the property.
 
 `mvn cocounit:clean` removes the collected dependencies (all tests run
 next time).
@@ -97,9 +109,11 @@ requires:
 JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" mvn ...
 ```
 
-The `dependencies.nio` option (file dependencies) installs a
-SecurityManager: on Java 18 to 23 add `-Djava.security.manager=allow`;
-it is not available from Java 24 (JEP 486).
+The `deps` parameter (file dependencies) installs a SecurityManager in
+the test JVM: on Java 18 to 23, add `-Djava.security.manager=allow` to
+the `argLine` of Surefire; from Java 24 (JEP 486), turn `deps` off.
+When the SecurityManager cannot be installed, the build fails.
+Turning `deps` on or off runs all tests once.
 
 Cocounit instruments class files up to the newest version supported by
 the ASM release it embeds (`asm.version` in `cocounit-core/pom.xml`).
@@ -192,8 +206,8 @@ mvnw.cmd install
 ```
 
 Add `-Djava.security.manager=allow` to `JAVA_TOOL_OPTIONS` on Java 18
-to 23 (it must not be used from Java 24, where the test of the
-`dependencies.nio` option is skipped).  The build targets Java 8
+to 23 (it must not be used from Java 24, where the tests that record
+file dependencies are skipped).  The build targets Java 8
 bytecode; `.github/workflows/build.yml` builds and runs all
 integration tests with Java 8, 11, 17, 21, and 25.
 

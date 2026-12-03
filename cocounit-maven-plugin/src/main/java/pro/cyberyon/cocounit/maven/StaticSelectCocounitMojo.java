@@ -80,39 +80,45 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
 
     /**
      * Enable/disable forcing run of tests that failed last time they
-     * were run.  When not set, the value of the "force.failing" option
-     * of the configuration files (.cocounitrc) is used (default false).
+     * were run.
      *
      * @since 4.1.0
      */
-    @Parameter(property = "cocounit.forcefailing")
-    private Boolean forcefailing;
+    @Parameter(property = "cocounit.forcefailing", defaultValue = "false")
+    private boolean forcefailing;
 
     /**
-     * Enable/disable forcing run of all tests.  When not set, the value
-     * of the "force.all" option of the configuration files
-     * (.cocounitrc) is used (default false).
+     * Enable/disable forcing run of all tests.
      *
      * @since 4.3.0
      */
-    @Parameter(property = "cocounit.forceall")
-    private Boolean forceall;
+    @Parameter(property = "cocounit.forceall", defaultValue = "false")
+    private boolean forceall;
 
     /**
      * Enable/disable (experimental) selection of test methods for JUnit
      * 5+ (JUnit Platform) tests: affected test classes run only their
      * affected test methods.  Ignored for JUnit 3 and 4 tests, which
-     * are always selected per test class.  When not set, the value of
-     * the "junit5.method.selection" option of the configuration files
-     * (.cocounitrc) is used (default false).
+     * are always selected per test class.
      *
      * @since 1.0.0
      */
-    @Parameter(property = "cocounit.methodselection")
-    private Boolean methodselection;
+    @Parameter(property = "cocounit.methodselection", defaultValue = "false")
+    private boolean methodselection;
 
     /**
-     * Additional arguments passed to Cocounit.
+     * Records the files that tests read, so a test runs again when one
+     * of them changes.  On Java 18 to 23, the test JVM needs
+     * -Djava.security.manager=allow.  Not available from Java 24.
+     *
+     * @since 1.0.0
+     */
+    @Parameter(property = "cocounit.deps", defaultValue = "false")
+    private boolean deps;
+
+    /**
+     * Additional options of the selection and of the test JVMs
+     * (name=value, separated by commas), which override the parameters.
      *
      * @since 4.5.1
      */
@@ -120,40 +126,29 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     protected String xargs;
 
     public boolean getForcefailing() {
-        return getEffectiveOption(forcefailing, Config.FORCE_FAILING_N);
+        return isOn(Config.FORCE_FAILING_N);
     }
 
     public boolean getForceall() {
-        return getEffectiveOption(forceall, Config.FORCE_ALL_N);
-    }
-
-    public boolean getMethodselection() {
-        return getEffectiveOption(methodselection, Config.JUNIT5_METHOD_SELECTION_N);
+        return isOn(Config.FORCE_ALL_N) || !isOn(Config.X_ENABLED_N);
     }
 
     /**
-     * Returns the options for Cocounit that correspond to the
-     * parameters of this mojo (except root directory and mode).  The
-     * effective values are always given, so the agent takes the same
-     * decisions as this mojo.
+     * Returns the options of the selection and of the test JVMs: the
+     * parameters of this mojo, overridden by "xargs".
      */
-    protected String getParameterOptions() {
-        return Config.FORCE_ALL_N + "=" + getForceall() +
-            "," + Config.FORCE_FAILING_N + "=" + getForcefailing() +
-            "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + getMethodselection();
+    protected String getOptions() {
+        return Config.X_ENABLED_N + "=true" +
+            "," + Config.FORCE_ALL_N + "=" + forceall +
+            "," + Config.FORCE_FAILING_N + "=" + forcefailing +
+            "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + methodselection +
+            "," + Config.DEPENDENCIES_NIO_N + "=" + deps +
+            ",root.dir=" + Config.getRootDirURI(parentdir) +
+            (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }
 
-    /**
-     * Returns the value of a boolean option as the agent would load it:
-     * from the configuration files (.cocounitrc in the user home and in
-     * the project base directory, which is the default working
-     * directory of Surefire), overridden by the parameter of this mojo
-     * if it is set, overridden by "xargs".
-     */
-    private boolean getEffectiveOption(Boolean parameter, String name) {
-        String parameterOption = parameter == null ? null : name + "=" + parameter;
-        Properties options = Config.getEffectiveOptions(basedir, parameterOption, getXargs());
-        return Boolean.parseBoolean(options.getProperty(name, "false"));
+    private boolean isOn(String option) {
+        return Boolean.parseBoolean(Config.unpackOptions(getOptions()).getProperty(option));
     }
 
     public String getXargs() {
@@ -200,15 +195,16 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
         Set<String> affectedClasses = new TreeSet<String>();
         List<String> forcedClasses = new ArrayList<String>();
         if (!getForceall()) {
-            // Create excludes list; we assume that all files are in
-            // the parentdir.
+            // The test JVM writes the debug log, not Maven.
+            String options = getOptions() + ",debug.mode=NONE";
+            // Surefire runs the test JVM in basedir by default.
             nonAffectedClasses = new ArrayList<String>(
-                AffectedChecker.findNonAffectedClasses(parentdir, getRootDirOption(), affectedClasses));
+                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses));
 
             // Do not exclude recently failing tests if appropriate
             // argument is provided.
             if (getForcefailing()) {
-                List<String> recentlyFailingClasses = AffectedChecker.findRecentlyFailingClasses(parentdir, getRootDirOption());
+                List<String> recentlyFailingClasses = AffectedChecker.findRecentlyFailingClasses(basedir, options);
                 for (String failing : recentlyFailingClasses) {
                     if (nonAffectedClasses.remove(failing)) {
                         forcedClasses.add(failing);
@@ -230,10 +226,9 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
      * dependencies (e.g., new ones) always run and are not listed.
      */
     private void reportSelection(Set<String> affectedClasses, List<String> forcedClasses, List<String> nonAffectedClasses) {
-        boolean hasDependencies = Config.createRootDir(parentdir).exists();
         if (getForceall()) {
-            getLog().info("Cocounit: all tests are run (forceall).");
-        } else if (!hasDependencies) {
+            getLog().info("Cocounit: all tests are run (forceall or x.enabled=false).");
+        } else if (affectedClasses.isEmpty() && forcedClasses.isEmpty() && nonAffectedClasses.isEmpty()) {
             getLog().info("Cocounit: no dependencies collected yet, all tests are run.");
         } else {
             getLog().info("Cocounit: " + count(affectedClasses.size(), "affected test class") + " to run"
@@ -324,13 +319,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     private String prepareCocounitOptions(URL agentJarURL, Config.AgentMode junitMode) throws URISyntaxException {
         String agentAbsolutePath = new File(agentJarURL.toURI().getSchemeSpecificPart()).getAbsolutePath();
         return "-javaagent:" + agentAbsolutePath + "=mode=" + junitMode +
-            "," + getParameterOptions() +
-            "," + getRootDirOption() +
-            (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
-    }
-
-    protected String getRootDirOption() {
-        return "root.dir=" + Config.getRootDirURI(parentdir);
+            "," + getOptions();
     }
 
     /**

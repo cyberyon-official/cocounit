@@ -41,6 +41,15 @@ public class PredictMojoIT extends AbstractSurefireIT {
         executeCleanTestStep(testName, 0, 1);
     }
 
+    @Test
+    public void testXargs() throws Exception {
+        String testName = "junit5-jupiter";
+        String xargs = "-Dcocounit.xargs=hash.algorithm=MD5";
+        CocounitPaths.removeCocounitDirectories(getClass(), testName);
+        executeCleanTestStep(testName, 0, 5, xargs);
+        executePhases(testName, 0, 2, xargs);
+    }
+
     protected void executePhases(String testName, int expectedExitStatus, int expectedNumOfNonAffectedClasses, String... options) throws Exception {
         MavenCmd.Phase[] phases = new MavenCmd.Phase[] { MavenCmd.Phase.COCOUNITPREDICT };
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases, options);

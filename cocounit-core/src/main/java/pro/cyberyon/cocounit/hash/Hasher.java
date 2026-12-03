@@ -36,6 +36,7 @@ import java.util.zip.Adler32;
 import java.util.zip.CRC32;
 import java.util.zip.Checksum;
 
+import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.util.FileUtil;
 
@@ -224,6 +225,10 @@ public class Hasher {
             byte[] bytes = FileUtil.loadBytes(url, cksum);
             if (bytes == null) return ERR_HASH;
             hash = Long.toString(cksum.getValue());
+        }
+        // Dependency files recorded without file reads become stale.
+        if (Config.DEPENDENCIES_NIO_V) {
+            hash = "nio" + hash;
         }
         path2Hash.put(externalForm, hash);
         return hash;

@@ -18,12 +18,9 @@
 package pro.cyberyon.cocounit;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
@@ -45,9 +42,6 @@ public final class Config {
 
     /** Option separator */
     public static final String OPTION_SEPARATOR = ",";
-
-    /** Array separator */
-    private static final String ARRAY_SEPARATOR = ":";
 
     /** Ensures that we initialize this class only once */
     private static boolean sIsInitialized;
@@ -221,14 +215,6 @@ public final class Config {
     public static boolean JUNIT5_METHOD_SELECTION_V = false;
     public static final String JUNIT5_METHOD_SELECTION_N = "junit5.method.selection";
 
-    @Opt(desc = "Tests that are never run with Tool (as a list of strings separated by ':').")
-    private static String[] SELECTION_EXCLUDES_V = null;
-    protected static final String SELECTION_EXCLUDES_N = "selection.excludes";
-
-    @Opt(desc = "Tests that are always run with Tool (as a list of strings separated by ':').")
-    private static String[] SELECTION_INCLUDES_V = null;
-    protected static final String SELECTION_INCLUDES_N = "selection.includes";
-
     // OTHER
 
     @Opt(desc = "X: Enable/disable code instrumentation.")
@@ -241,7 +227,7 @@ public final class Config {
 
     @Opt(desc = "X: Enable/disable Tool.")
     public static boolean X_ENABLED_V = true;
-    protected static final String X_ENABLED_N = "x.enabled";
+    public static final String X_ENABLED_N = "x.enabled";
 
     @Opt(desc = "X: Enable/disable ignoring the execution of all tests.")
     public static boolean X_IGNORE_ALL_TESTS_V = false;
@@ -260,62 +246,14 @@ public final class Config {
         if (sIsInitialized && !force) return;
         sIsInitialized = true;
 
-        Properties commandProperties = unpackOptions(options);
-        String userHome = getUserHome();
-        File userHomeDir = new File(userHome, Names.COCOUNIT_CONFIG_FILE);
-        Properties homeProperties = getProperties(userHomeDir);
-        File userDir = new File(System.getProperty("user.dir"), Names.COCOUNIT_CONFIG_FILE);
-        Properties userProperties = getProperties(userDir);
-        loadProperties(homeProperties);
-        loadProperties(userProperties);
-        loadProperties(commandProperties);
+        loadProperties(unpackOptions(options));
         // Init Log before any print of config/debug.
         Log.init(DEBUG_MODE_V == DebugMode.SCREEN || DEBUG_MODE_V == DebugMode.EVERYWHERE,
                 DEBUG_MODE_V == DebugMode.FILE || DEBUG_MODE_V == DebugMode.EVERYWHERE,
                 createFileNameInCoverageDir("debug.log"));
 
         // Print configuration.
-        printVerbose(userHomeDir, userDir);
-    }
-
-    /**
-     * Returns the options that the agent of a JVM run in the given
-     * working directory would load: the configuration file in the
-     * user home directory, overridden by the configuration file in
-     * the working directory, overridden by the given (packed) options,
-     * in order.  This lets build plugins take the same decisions as
-     * the agent; the configuration is not changed.
-     *
-     * @param workingDirectory
-     *            Working directory of the JVM that runs the tests
-     * @param options
-     *            Packed options (as given to the agent); null and empty
-     *            strings are ignored
-     * @return Options
-     */
-    public static Properties getEffectiveOptions(File workingDirectory, String... options) {
-        Properties properties = new Properties();
-        properties.putAll(getProperties(new File(getUserHome(), Names.COCOUNIT_CONFIG_FILE)));
-        properties.putAll(getProperties(new File(workingDirectory, Names.COCOUNIT_CONFIG_FILE)));
-        for (String packed : options) {
-            properties.putAll(unpackOptions(packed));
-        }
-        return properties;
-    }
-
-    /**
-     * Returns path to user home directory. This method is needed for
-     * experiments when we assume that /home/name/ (or similar) is home. Note
-     * that projects can override user.home in pom.xml or similar file (e.g.
-     * Apache Continuum).
-     */
-    private static String getUserHome() {
-        String userHomeProperty = System.getProperty("user.home");
-        String userHomeEnv = System.getenv("HOME");
-        if (userHomeEnv == null) return userHomeProperty;
-        int propertyCount = userHomeProperty.split("/").length;
-        int envCount = userHomeEnv.split("/").length;
-        return propertyCount <= envCount ? userHomeProperty : userHomeEnv;
+        printVerbose();
     }
 
     // INTERNAL
@@ -324,36 +262,16 @@ public final class Config {
         return ROOT_DIR_V + System.getProperty("file.separator") + name;
     }
 
-    private static Properties getProperties(File file) {
-        Properties properties = new Properties();
-        if (file.exists()) {
-            try {
-                properties.load(new FileInputStream(file));
-            } catch (IOException e) {
-                Log.e("Could not load configuration file", e);
-            }
-        }
-        return properties;
-    }
-    
-    private static void printVerbose(File userHome, File userDir) {
+    private static void printVerbose() {
         if (DEBUG_MODE_V == DebugMode.SCREEN || DEBUG_MODE_V == DebugMode.FILE || DEBUG_MODE_V == DebugMode.EVERYWHERE) {
             Field[] options = getAllNonHiddenOptions(Config.class);
 
             printVerboseLine();
-            if (userHome != null && userHome.exists()) {
-                printVerboseLine("Loaded configuration file from", userHome.getAbsolutePath());
-            }
-            if (userDir != null && userDir.exists()) {
-                printVerboseLine("Loaded configuration file from", userDir.getAbsolutePath());
-            }
             for (Field option : options) {
                 String optionName = (String) getValue(getNameField(Config.class, option));
                 Object value = getValue(option);
                 if (value == null) {
                     printVerboseLine(optionName, "null");
-                } else if (value.getClass().isArray()) {
-                    printVerboseLine(optionName, Arrays.toString((String[]) value));
                 } else {
                     printVerboseLine(optionName, value);
                 }
@@ -373,8 +291,11 @@ public final class Config {
         ROOT_DIR_V = getURIString(props, ROOT_DIR_N, ROOT_DIR_V);
         MODE_V = AgentMode.fromString(getString(props, MODE_N, MODE_V.toString()));
         SINGLE_NAME_V = getString(props, SINGLE_NAME_N, SINGLE_NAME_V);
-        DEPENDENCIES_FORMAT_V = getString(props, DEPENDENCIES_FORMAT_N, DEPENDENCIES_FORMAT_V);
-        HASH_ALGORITHM_V = Hasher.Algorithm.fromString(getString(props, HASH_ALGORITHM_N, HASH_ALGORITHM_V.toString()));
+        // Options that decide checksums never carry over between Maven modules.
+        DEPENDENCIES_FORMAT_V = getString(props, DEPENDENCIES_FORMAT_N, Storer.Mode.TXT.toString());
+        HASH_ALGORITHM_V = Hasher.Algorithm.fromString(props.getProperty(HASH_ALGORITHM_N));
+        HASH_WITHOUT_DEBUGINFO_V = getBoolean(props, HASH_WITHOUT_DEBUGINFO_N, true);
+        X_SAVE_HASHER_CACHE_V = getBoolean(props, X_SAVE_HASHER_CACHE_N, false);
         DEPENDENCIES_INCLUDE_WELLKNOWN_V = getBoolean(props, DEPENDENCIES_INCLUDE_WELLKNOWN_N, DEPENDENCIES_INCLUDE_WELLKNOWN_V);
         X_ENABLED_V = getBoolean(props, X_ENABLED_N, X_ENABLED_V);
         X_LOG_RUNS_V = getBoolean(props, X_LOG_RUNS_N, X_LOG_RUNS_V);
@@ -384,17 +305,13 @@ public final class Config {
         DEBUG_MODE_V = DebugMode.fromString(getString(props, DEBUG_MODE_N, DEBUG_MODE_V.toString()));
         DEPENDENCIES_IGNORED_PATHS_V = getPattern(props, DEPENDENCIES_IGNORED_PATHS_N, DEPENDENCIES_IGNORED_PATHS_V);
         DEPENDENCIES_CLASSES_INSTRUMENT_V = getPattern(props, DEPENDENCIES_CLASSES_INSTRUMENT_N, DEPENDENCIES_CLASSES_INSTRUMENT_V);
-        SELECTION_EXCLUDES_V = getArray(props, SELECTION_EXCLUDES_N, SELECTION_EXCLUDES_V);
-        SELECTION_INCLUDES_V = getArray(props, SELECTION_INCLUDES_N, SELECTION_INCLUDES_V);
         FORCE_ALL_V = getBoolean(props, FORCE_ALL_N, FORCE_ALL_V);
         FORCE_FAILING_V = getBoolean(props, FORCE_FAILING_N, FORCE_FAILING_V);
         JUNIT5_METHOD_SELECTION_V = getBoolean(props, JUNIT5_METHOD_SELECTION_N, JUNIT5_METHOD_SELECTION_V);
-        HASH_WITHOUT_DEBUGINFO_V = getBoolean(props, HASH_WITHOUT_DEBUGINFO_N, HASH_WITHOUT_DEBUGINFO_V);
         CACHE_SEEN_CLASSES_V = getBoolean(props, CACHE_SEEN_CLASSES_N, CACHE_SEEN_CLASSES_V);
         X_IGNORE_ALL_TESTS_V = getBoolean(props, X_IGNORE_ALL_TESTS_N, X_IGNORE_ALL_TESTS_V);
         DEPENDENCIES_APPEND_V = getBoolean(props, DEPENDENCIES_APPEND_N, DEPENDENCIES_APPEND_V);
         X_SAVE_INSTRUMENTED_CODE_V = getBoolean(props, X_SAVE_INSTRUMENTED_CODE_N, X_SAVE_INSTRUMENTED_CODE_V);
-        X_SAVE_HASHER_CACHE_V = getBoolean(props, X_SAVE_HASHER_CACHE_N, X_SAVE_HASHER_CACHE_V);
         DEPENDENCIES_NIO_V = getBoolean(props, DEPENDENCIES_NIO_N, DEPENDENCIES_NIO_V);
         DEPENDENCIES_NIO_INCLUDES_V = getPattern(props, DEPENDENCIES_NIO_INCLUDES_N, DEPENDENCIES_NIO_INCLUDES_V);
         DEPENDENCIES_NIO_EXCLUDES_V = getPattern(props, DEPENDENCIES_NIO_EXCLUDES_N, DEPENDENCIES_NIO_EXCLUDES_V);
@@ -467,12 +384,6 @@ public final class Config {
             return def;
         }
         return Pattern.compile(val);
-    }
-
-    private static String[] getArray(Properties props, String key, String[] def) {
-        String val = props.getProperty(key, null);
-        if (val == null) return def;
-        return val.split(ARRAY_SEPARATOR);
     }
 
     protected static Set<String> getAllOptionNames(Class<?> clz) {
@@ -552,7 +463,7 @@ public final class Config {
         return sb.toString();
     }
 
-    protected static Properties unpackOptions(String packed) {
+    public static Properties unpackOptions(String packed) {
         Properties properties = new Properties();
         if (packed != null && !packed.equals("")) {
             String[] options = packed.split(OPTION_SEPARATOR);
@@ -586,8 +497,7 @@ public final class Config {
     }
 
     public static DependencyAnalyzer createDepenencyAnalyzer() {
-        return new DependencyAnalyzer(createHasher(), createStorer(),
-                SELECTION_EXCLUDES_V, SELECTION_INCLUDES_V);
+        return new DependencyAnalyzer(createHasher(), createStorer());
     }
 
     // MAIN
@@ -601,6 +511,6 @@ public final class Config {
     public static void main(String[] args) {
         DEBUG_MODE_V = DebugMode.SCREEN;
         Log.initScreen();
-        printVerbose(null, null);
+        printVerbose();
     }
 }
