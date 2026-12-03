@@ -44,9 +44,6 @@ import pro.cyberyon.cocounit.hash.Hasher;
  */
 public class AffectedChecker {
 
-    /** user.dir property name */
-    private static final String USER_DIR = "user.dir";
-    
     /** Print non affected classes in ant mode */
     private static final String ANT_MODE = "--ant";
 
@@ -96,14 +93,14 @@ public class AffectedChecker {
      * Finds the list of non-affected test classes. This method is intented to
      * be invoked from build plugins/tasks.
      * 
-     * @param parentDir
-     *            Parent directory of .cocounit directory
+     * @param workingDirectory
+     *            Directory that a relative root.dir starts from
      * @param options
      *            Cocounit options
      * @return List of non-affected test classes.
      */
-    public static List<String> findNonAffectedClasses(File parentDir, String options) {
-        return findNonAffectedClasses(parentDir, options, new HashSet<String>());
+    public static List<String> findNonAffectedClasses(File workingDirectory, String options) {
+        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>());
     }
 
     /**
@@ -111,8 +108,8 @@ public class AffectedChecker {
      * ones (e.g., to report the selection). This method is intended to
      * be invoked from build plugins/tasks.
      *
-     * @param parentDir
-     *            Parent directory of .cocounit directory
+     * @param workingDirectory
+     *            Directory that a relative root.dir starts from
      * @param options
      *            Cocounit options
      * @param affectedClasses
@@ -121,27 +118,11 @@ public class AffectedChecker {
      * @return List of non-affected test classes (in the format of the
      *         excludes of Ant and Maven, e.g., p/ATest.java).
      */
-    public static List<String> findNonAffectedClasses(File parentDir, String options, Set<String> affectedClasses) {
-        // Return if Cocounit directory does not exist.
-        if (!Config.createRootDir(parentDir).exists()) {
-            return Collections.<String>emptyList();
-        }
-        Config.loadConfig(options, true);
-        return findNonAffectedClasses(parentDir.getAbsolutePath(), affectedClasses);
-    }
-
-    /**
-     * Returns list of non affected classes as discovered from the given
-     * directory with dependencies.
-     */
-    private static List<String> findNonAffectedClasses(String workingDirectory, Set<String> affectedClasses) {
-        Set<String> allClasses = new HashSet<String>();
-        loadConfig(workingDirectory);
-        // Find non affected classes.
-        List<String> nonAffectedClasses = findNonAffectedClasses(Config.ROOT_DIR_V, allClasses,
-                affectedClasses);
-        // Format list to include class names in expected format for Ant and Maven.
-        return formatNonAffectedClassesForAntAndMaven(nonAffectedClasses);
+    public static List<String> findNonAffectedClasses(File workingDirectory, String options,
+            Set<String> affectedClasses) {
+        String rootDir = loadRootDir(workingDirectory, options).getPath();
+        return formatNonAffectedClassesForAntAndMaven(
+                findNonAffectedClasses(rootDir, new HashSet<String>(), affectedClasses));
     }
 
     /**
@@ -149,24 +130,15 @@ public class AffectedChecker {
      * last time when they were run. This method is intended to be invoked from
      * build plugins/tasks.
      * 
-     * @param parentDir
-     *            Parent directory of .cocounit
+     * @param workingDirectory
+     *            Directory that a relative root.dir starts from
      * @param options
      *            Cocounit options
      * @return List of test classes that had at least one failing test in the
      *         latest run
      */
-    public static List<String> findRecentlyFailingClasses(File parentDir, String options) {
-        if (!Config.createRootDir(parentDir).exists()) {
-            return Collections.<String>emptyList();
-        }
-        Config.loadConfig(options, true);
-        return findRecentlyFailingClasses(parentDir.getAbsolutePath());
-    }
-
-    private static List<String> findRecentlyFailingClasses(String workingDirectory) {
-        loadConfig(workingDirectory);
-        File testResultsDir = new File(Config.ROOT_DIR_V, Names.TEST_RESULTS_DIR_NAME);
+    public static List<String> findRecentlyFailingClasses(File workingDirectory, String options) {
+        File testResultsDir = new File(loadRootDir(workingDirectory, options), Names.TEST_RESULTS_DIR_NAME);
         // All files correspond to classes that have been failing.
         List<String> allFailing = new ArrayList<String>();
         if (testResultsDir.exists()) {
@@ -179,18 +151,12 @@ public class AffectedChecker {
     
     // INTERNAL
 
-    private static void loadConfig(String workingDirectory) {
-        String oldWorkingDirectory = System.getProperty(USER_DIR);
-        if (workingDirectory != null) {
-            System.setProperty(USER_DIR, workingDirectory);
-        }
-        try {
-            Config.loadConfig();
-        } finally {
-            System.setProperty(USER_DIR, oldWorkingDirectory);
-        }
+    private static File loadRootDir(File workingDirectory, String options) {
+        Config.loadConfig(options, true);
+        File rootDir = new File(Config.ROOT_DIR_V);
+        return rootDir.isAbsolute() ? rootDir : new File(workingDirectory, Config.ROOT_DIR_V);
     }
-    
+
     private static List<String> formatNonAffectedClassesForAntAndMaven(List<String> nonAffectedClasses) {
         List<String> formatted = new ArrayList<String>();
         for (String binClassName : nonAffectedClasses) {

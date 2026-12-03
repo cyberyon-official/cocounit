@@ -39,6 +39,8 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     private static final String FAILING = "junit5-failing";
     private static final String VINTAGE = "junit5-vintage";
 
+    private static final String DEPS = "-Dcocounit.deps=true";
+
     /** Number of tests in junit5-jupiter project */
     private static final int JUPITER_ALL = 5;
     /** Number of tests in ATest (junit5-jupiter project) */
@@ -140,6 +142,39 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         // LegacyTest (2), ModernTest and PublicModernTest.
         executeCleanTestStep(VINTAGE, 0, 4);
         executeCleanTestStep(VINTAGE, 0, 0);
+    }
+
+    // BTest reads README.txt.
+    @Test
+    public void testDeps() throws Exception {
+        Assume.assumeTrue(getJavaMajorVersion() < 24);
+        CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
+        File readme = new File(getTestDir(JUPITER), "README.txt");
+        String original = read(readme);
+        try {
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL);
+            write(readme, original + "1");
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, DEPS);
+            executeCleanTestStep(JUPITER, 0, 0, DEPS);
+            write(readme, original + "2");
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL - JUPITER_ATEST, DEPS);
+        } finally {
+            write(readme, original);
+        }
+    }
+
+    // Java 12 added -Djava.security.manager=disallow.
+    @Test
+    public void testDepsRefusedByJava() throws Exception {
+        Assume.assumeTrue(getJavaMajorVersion() >= 12);
+        CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
+        MavenCmd maven = new MavenCmd(getTestDir(JUPITER), MavenCmd.Phase.TEST,
+                new String[] { DEPS, "-DargLine=-Djava.security.manager=disallow" });
+        maven.execute();
+        String output = maven.getOutputAsString();
+        Assert.assertEquals(output, 1, maven.getExitStatus());
+        Assert.assertTrue(output, output.contains("add -Djava.security.manager=allow"));
+        Assert.assertTrue(output, output.contains("From Java 24, turn deps off"));
     }
 
     // INTERNAL

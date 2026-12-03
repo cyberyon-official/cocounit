@@ -11,7 +11,11 @@
   <groupId>pro.cyberyon.cocounit</groupId>
   <artifactId>child1</artifactId>
   <version>1.0-SNAPSHOT</version>
-  
+
+  <properties>
+    <cocounit.xargs>hash.algorithm=MD5</cocounit.xargs>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

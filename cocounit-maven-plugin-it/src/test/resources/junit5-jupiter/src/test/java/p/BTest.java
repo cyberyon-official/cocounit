@@ -8,7 +8,8 @@ import org.junit.jupiter.api.Test;
 class BTest {
 
     @Test
-    void value() {
+    void value() throws Exception {
+        java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("README.txt"));
         assertEquals(2, B.value());
     }
 

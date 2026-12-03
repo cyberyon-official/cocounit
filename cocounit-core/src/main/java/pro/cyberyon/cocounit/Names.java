@@ -25,8 +25,6 @@ public final class Names {
     public static final String TOOL_VERSION = "1.0.0-SNAPSHOT"; // CocounitVersion
     
     // Configuration.
-    /** Configuration file name (in home/user directory) */
-    public static final String COCOUNIT_CONFIG_FILE = ".cocounitrc";
     public static final String COCOUNIT_ROOT_DIR_NAME = ".cocounit";
 
     /** Directory (inside root directory) for test results */

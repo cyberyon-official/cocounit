@@ -20,11 +20,11 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
 
 import org.junit.Assert;
 import org.junit.Test;
 
-import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 /**
@@ -59,42 +59,38 @@ public class MavenPluginIT extends AbstractSurefireIT {
         executeCleanTestStep(testName, 0, 2, "-Dcocounit.forceall=true", "-o");
     }
 
-    // The options of the configuration file are used when the
-    // parameters are not set (upstream Ekstazi PR #37).
     @Test
-    public void testForceallFromConfigFile() throws Exception {
+    public void testConfigFileIsIgnored() throws Exception {
         String testName = "forceall";
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
-        File rc = new File(getTestDir(testName), Names.COCOUNIT_CONFIG_FILE);
+        File configFile = new File(getTestDir(testName), ".cocounitrc");
         try {
-            write(rc, "force.all=true\n");
+            Files.write(configFile.toPath(), "force.all=true\n".getBytes(StandardCharsets.UTF_8));
             executeCleanTestStep(testName, 0, 2);
-            executeCleanTestStep(testName, 0, 2, "-o");
-            // The parameter overrides the configuration file.
-            executeCleanTestStep(testName, 0, 0, "-Dcocounit.forceall=false", "-o");
+            executeCleanTestStep(testName, 0, 0, "-o");
         } finally {
-            rc.delete();
+            configFile.delete();
         }
     }
 
+    // Only child1, built first, sets hash.algorithm=MD5.
     @Test
-    public void testForcefailingFromConfigFile() throws Exception {
-        String testName = "forcefailing";
+    public void testXargs() throws Exception {
+        String testName = "childrenpom";
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
-        File rc = new File(getTestDir(testName), Names.COCOUNIT_CONFIG_FILE);
-        try {
-            write(rc, "force.failing=true\n");
-            executeCleanTestStep(testName, 1, 2);
-            executeCleanTestStep(testName, 1, 2, "-o");
-            // The parameter overrides the configuration file.
-            executeCleanTestStep(testName, 0, 0, "-Dcocounit.forcefailing=false", "-o");
-        } finally {
-            rc.delete();
-        }
+        executeCleanTestStep(testName, 0, 7);
+        executeCleanTestStep(testName, 0, 0);
+        // The agent also skips tests: only the report proves selection.
+        assertSkipped("child1", "p.CTest");
+        assertSkipped("child2", "p.ATest");
+        // selection.excludes no longer exists and is ignored.
+        executeCleanTestStep(testName, 0, 7, "-Dcocounit.xargs=x.enabled=false,selection.excludes=p");
     }
 
-    private static void write(File file, String content) throws Exception {
-        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+    private void assertSkipped(String module, String testClass) throws Exception {
+        File report = new File(getTestDir("childrenpom"), module + "/target/cocounit-selection.txt");
+        List<String> lines = Files.readAllLines(report.toPath(), StandardCharsets.UTF_8);
+        Assert.assertTrue(report + ": " + lines, lines.contains("skipped " + testClass));
     }
 
     @Test
