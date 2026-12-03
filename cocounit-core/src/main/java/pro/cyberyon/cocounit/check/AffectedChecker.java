@@ -58,9 +58,6 @@ public class AffectedChecker {
 
     /** Print (non) affected classes in debug mode */
     private static final String DEBUG_MODE = "--debug";
-    
-    /** Forces cache use */
-    private static final String FORCE_CACHE_USE = "--force-cache-use";
 
     /**
      * The user has to specify directory that keep coverage and optionally
@@ -78,10 +75,7 @@ public class AffectedChecker {
         if (args.length > 1) {
             mode = args[1];
         }
-        boolean forceCacheUse = false;
-        if (args.length > 2) {
-            forceCacheUse = args[2].equals(FORCE_CACHE_USE);
-        }
+        // args[2] (--force-cache-use) is accepted, but the cache is always used.
 
         Set<String> allClasses = new HashSet<String>();
         Set<String> affectedClasses = new HashSet<String>();
@@ -92,7 +86,7 @@ public class AffectedChecker {
             Config.loadConfig();
         }
 
-        List<String> nonAffectedClasses = findNonAffectedClasses(coverageDirName, forceCacheUse, allClasses, affectedClasses);
+        List<String> nonAffectedClasses = findNonAffectedClasses(coverageDirName, allClasses, affectedClasses);
         
         // Print non affected classes.
         printNonAffectedClasses(allClasses, affectedClasses, nonAffectedClasses, mode);
@@ -144,7 +138,7 @@ public class AffectedChecker {
         Set<String> allClasses = new HashSet<String>();
         loadConfig(workingDirectory);
         // Find non affected classes.
-        List<String> nonAffectedClasses = findNonAffectedClasses(Config.ROOT_DIR_V, true, allClasses,
+        List<String> nonAffectedClasses = findNonAffectedClasses(Config.ROOT_DIR_V, allClasses,
                 affectedClasses);
         // Format list to include class names in expected format for Ant and Maven.
         return formatNonAffectedClassesForAntAndMaven(nonAffectedClasses);
@@ -205,12 +199,8 @@ public class AffectedChecker {
         return formatted;
     }
 
-    private static List<String> findNonAffectedClasses(String depsDirName, boolean forceCacheUse, Set<String> allClasses,
+    private static List<String> findNonAffectedClasses(String depsDirName, Set<String> allClasses,
             Set<String> affectedClasses) {
-        if (!forceCacheUse) {
-            Config.CACHE_SIZES_V = 0;
-        }
-        
         Config.ROOT_DIR_V = depsDirName;
         File depsDir = new File(Config.ROOT_DIR_V);
         
@@ -324,7 +314,7 @@ public class AffectedChecker {
             // Reset after some time to free space.
             if (prevClassName != null && className != null && !prevClassName.equals(className)) {
                 methodCheck.includeAffected(affectedClasses);
-                methodCheck = new MethodCheck(Config.createStorer(), Config.createHasher());
+                methodCheck = new MethodCheck(Config.createStorer(), hasher);
             }
             if (className != null) {
                 allClasses.add(className);

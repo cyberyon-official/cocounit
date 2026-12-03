@@ -41,14 +41,14 @@ public class FileCachingHasher extends Hasher {
     /**
      * Constructor.
      */
-    public FileCachingHasher(Algorithm algorithm, int cacheSizes, boolean isSemanticHashing, File cacheFile) {
-        super(algorithm, cacheSizes, isSemanticHashing);
-        setUpCache(path2Hash, cacheSizes, cacheFile);
+    public FileCachingHasher(Algorithm algorithm, boolean isSemanticHashing, File cacheFile) {
+        super(algorithm, isSemanticHashing);
+        setUpCache(path2Hash, cacheFile);
     }
 
-    private void setUpCache(final Map<String, String> path2Hash, int cacheSizes, final File cacheFile) {
+    private void setUpCache(final Map<String, String> path2Hash, final File cacheFile) {
         if (cacheFile.exists()) {
-            loadCache(path2Hash, cacheFile, cacheSizes);
+            loadCache(path2Hash, cacheFile);
         }
         Runtime.getRuntime().addShutdownHook(new Thread() {
             @Override
@@ -58,7 +58,6 @@ public class FileCachingHasher extends Hasher {
         });
     }
 
-    // TODO: Move to LRU
     public static void storeCache(Map<String, String> map, File file) {
         BufferedWriter bw = null;
         try {
@@ -79,8 +78,7 @@ public class FileCachingHasher extends Hasher {
         }
     }
 
-    // TODO: Move to LRU
-    public static void loadCache(Map<String, String> cache, File file, int maxSize) {
+    public static void loadCache(Map<String, String> cache, File file) {
         BufferedReader br = null;
         try {
             br = new BufferedReader(new InputStreamReader(new FileInputStream(file)));

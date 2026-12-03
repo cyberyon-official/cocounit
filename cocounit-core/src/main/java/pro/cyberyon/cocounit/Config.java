@@ -161,10 +161,6 @@ public final class Config {
     private static boolean HASH_WITHOUT_DEBUGINFO_V = true;
     protected static final String HASH_WITHOUT_DEBUGINFO_N = "hash.without.debuginfo";
 
-    @Opt(desc = "Sizes of several caches.")
-    public static int CACHE_SIZES_V = 1000;
-    protected static final String CACHE_SIZES_N = "cache.sizes";
-
     @Opt(desc = "Enable/disable caching of recently seen classes when collecting dependencies.")
     public static boolean CACHE_SEEN_CLASSES_V = true;
     protected static final String CACHE_SEEN_CLASSES_N = "cache.seen.classes";
@@ -386,7 +382,6 @@ public final class Config {
         X_DEPENDENCIES_SAVE_V = getBoolean(props, X_DEPENDENCIES_SAVE_N, X_DEPENDENCIES_SAVE_V);
         DEBUG_V = getBoolean(props, DEBUG_N, DEBUG_V);
         DEBUG_MODE_V = DebugMode.fromString(getString(props, DEBUG_MODE_N, DEBUG_MODE_V.toString()));
-        CACHE_SIZES_V = getInteger(props, CACHE_SIZES_N, CACHE_SIZES_V);
         DEPENDENCIES_IGNORED_PATHS_V = getPattern(props, DEPENDENCIES_IGNORED_PATHS_N, DEPENDENCIES_IGNORED_PATHS_V);
         DEPENDENCIES_CLASSES_INSTRUMENT_V = getPattern(props, DEPENDENCIES_CLASSES_INSTRUMENT_N, DEPENDENCIES_CLASSES_INSTRUMENT_V);
         SELECTION_EXCLUDES_V = getArray(props, SELECTION_EXCLUDES_N, SELECTION_EXCLUDES_V);
@@ -585,13 +580,13 @@ public final class Config {
     }
 
     public static Hasher createHasher() {
-        return X_SAVE_HASHER_CACHE_V ? new FileCachingHasher(Config.HASH_ALGORITHM_V, Config.CACHE_SIZES_V,
+        return X_SAVE_HASHER_CACHE_V ? new FileCachingHasher(Config.HASH_ALGORITHM_V,
                 Config.HASH_WITHOUT_DEBUGINFO_V, new File(Config.ROOT_DIR_V, "hasher-cache.txt")) : new Hasher(
-                Config.HASH_ALGORITHM_V, Config.CACHE_SIZES_V, Config.HASH_WITHOUT_DEBUGINFO_V);
+                Config.HASH_ALGORITHM_V, Config.HASH_WITHOUT_DEBUGINFO_V);
     }
 
     public static DependencyAnalyzer createDepenencyAnalyzer() {
-        return new DependencyAnalyzer(CACHE_SIZES_V, createHasher(), createStorer(),
+        return new DependencyAnalyzer(createHasher(), createStorer(),
                 SELECTION_EXCLUDES_V, SELECTION_INCLUDES_V);
     }
 
