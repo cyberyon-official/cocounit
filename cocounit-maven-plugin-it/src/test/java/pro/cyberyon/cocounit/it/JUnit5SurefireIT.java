@@ -39,7 +39,7 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     private static final String FAILING = "junit5-failing";
     private static final String VINTAGE = "junit5-vintage";
 
-    private static final String DEPS = "-Dcocounit.deps=true";
+    private static final String TRACKING = "-Dcocounit.tracking=json,txt";
 
     /** Number of tests in junit5-jupiter project */
     private static final int JUPITER_ALL = 5;
@@ -146,7 +146,7 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
 
     // BTest reads README.txt.
     @Test
-    public void testDeps() throws Exception {
+    public void testTracking() throws Exception {
         Assume.assumeTrue(getJavaMajorVersion() < 24);
         CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
         File readme = new File(getTestDir(JUPITER), "README.txt");
@@ -154,10 +154,14 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
         try {
             executeCleanTestStep(JUPITER, 0, JUPITER_ALL);
             write(readme, original + "1");
-            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, DEPS);
-            executeCleanTestStep(JUPITER, 0, 0, DEPS);
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, TRACKING);
+            executeCleanTestStep(JUPITER, 0, 0, TRACKING);
             write(readme, original + "2");
-            executeCleanTestStep(JUPITER, 0, JUPITER_ALL - JUPITER_ATEST, DEPS);
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL - JUPITER_ATEST, TRACKING);
+            // Other extensions: all tests run once, then README.txt is ignored.
+            executeCleanTestStep(JUPITER, 0, JUPITER_ALL, "-Dcocounit.tracking=json");
+            write(readme, original + "3");
+            executeCleanTestStep(JUPITER, 0, 0, "-Dcocounit.tracking=json");
         } finally {
             write(readme, original);
         }
@@ -165,16 +169,16 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
 
     // Java 12 added -Djava.security.manager=disallow.
     @Test
-    public void testDepsRefusedByJava() throws Exception {
+    public void testTrackingRefusedByJava() throws Exception {
         Assume.assumeTrue(getJavaMajorVersion() >= 12);
         CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
         MavenCmd maven = new MavenCmd(getTestDir(JUPITER), MavenCmd.Phase.TEST,
-                new String[] { DEPS, "-DargLine=-Djava.security.manager=disallow" });
+                new String[] { TRACKING, "-DargLine=-Djava.security.manager=disallow" });
         maven.execute();
         String output = maven.getOutputAsString();
         Assert.assertEquals(output, 1, maven.getExitStatus());
         Assert.assertTrue(output, output.contains("add -Djava.security.manager=allow"));
-        Assert.assertTrue(output, output.contains("From Java 24, turn deps off"));
+        Assert.assertTrue(output, output.contains("From Java 24, remove tracking"));
     }
 
     // INTERNAL

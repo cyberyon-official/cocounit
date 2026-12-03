@@ -188,10 +188,9 @@ public class CocounitAgent {
     private static void init(Instrumentation instrumentation) {
         if (sInstrumentation == null) {
             sInstrumentation = instrumentation;
-            if (Config.DEPENDENCIES_NIO_V) {
+            if (!Config.DEPENDENCIES_NIO_V.isEmpty()) {
                 try {
-                    System.setSecurityManager(new FileRecorder(Config.DEPENDENCIES_NIO_INCLUDES_V,
-                            Config.DEPENDENCIES_NIO_EXCLUDES_V));
+                    System.setSecurityManager(new FileRecorder(Config.DEPENDENCIES_NIO_V.split(":")));
                 } catch (UnsupportedOperationException ex) {
                     // DependencyAnalyzer reports it, once Surefire shows the output.
                 }
