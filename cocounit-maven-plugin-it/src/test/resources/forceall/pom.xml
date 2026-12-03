@@ -8,7 +8,7 @@
 
     <!-- Properties that can be set from tests -->
     <properties>
-      <cocounitVersion>1.0.0-SNAPSHOT</cocounitVersion> <!-- CocounitVersion -->
+      <cocounitVersion>1.0.0</cocounitVersion> <!-- CocounitVersion -->
       <surefireVersion>2.17</surefireVersion>
       <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
