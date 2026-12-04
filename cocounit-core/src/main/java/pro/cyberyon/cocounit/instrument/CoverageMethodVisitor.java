@@ -21,6 +21,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -54,8 +55,11 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** Method name */
     protected final String mMethodName;
 
-    /** Indicates that classfile major version is >= 49 */
-    private final boolean mIsNewerThanJava4;
+    /** Method descriptor */
+    private final String mMethodDesc;
+
+    /** Classfile major version */
+    private final int mClassVersion;
 
     /** Set of classes that has been seen since the last label */
     private final Set<String> mSeenClasses;
@@ -63,9 +67,18 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** Probe id of the class being visited */
     private final int mClassProbeId;
 
-    /** Names of the fields declared by the class being visited */
-    private final Set<String> mDeclaredFieldNames;
-    
+    /** Declared fields: name to access modifiers */
+    private final Map<String, Integer> mDeclaredFields;
+
+    /** Methods (name and descriptor) that may compute a static value */
+    private final Set<String> mComputingMethods;
+
+    /** Probe id of the surrounded method */
+    private int mComputingProbeId;
+
+    /** Start of the surrounded code, or null */
+    private Label mComputingStart;
+
     /** Count unique probes */
     private final AtomicInteger mProbeCounter;
 
@@ -81,29 +94,23 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     
     /**
      * Constructor.
-     */
-    public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
-            String methodName, MethodVisitor mv, boolean isNewerThanJava4) {
-        this(className, classProbeId, probeCounter, access, methodName, mv, isNewerThanJava4, null);
-    }
-
-    /**
-     * Constructor.
      *
-     * @param declaredFieldNames
-     *            Names of the fields declared by the visited class, or
-     *            null if unknown
+     * @param computingMethods
+     *            Methods to surround; the visit adds the ones it finds
      */
     public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
-            String methodName, MethodVisitor mv, boolean isNewerThanJava4, Set<String> declaredFieldNames) {
+            String methodName, String methodDesc, MethodVisitor mv, int classVersion,
+            Map<String, Integer> declaredFields, Set<String> computingMethods) {
         super(Instr.ASM_API_VERSION, mv);
-        this.mDeclaredFieldNames = declaredFieldNames;
+        this.mDeclaredFields = declaredFields;
+        this.mComputingMethods = computingMethods;
         this.mClassName = className;
         this.mClassProbeId = classProbeId;
         this.mProbeCounter = probeCounter;
         this.mAccess = access;
         this.mMethodName = methodName;
-        this.mIsNewerThanJava4 = isNewerThanJava4;
+        this.mMethodDesc = methodDesc;
+        this.mClassVersion = classVersion;
         this.mSeenClasses = new HashSet<String>();
     }
 
@@ -124,6 +131,15 @@ public final class CoverageMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitCode() {
+        if (isStaticBlock() || mComputingMethods.contains(mMethodName + mMethodDesc)) {
+            mComputingProbeId = mProbeCounter.incrementAndGet();
+            mv.visitLdcInsn(Type.getObjectType(mClassName));
+            loadProbeValue(mComputingProbeId);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                    Instr.COVERAGE_MONITOR_START_MNAME, Instr.CLASS_I_V_DESC, false);
+            mComputingStart = new Label();
+            mv.visitLabel(mComputingStart);
+        }
         if (isNonPrivateStaticMethod() || isNonPrivateInit() || isStaticBlock()) {
             insertTInvocation0(mClassName, mClassProbeId);
         }
@@ -158,10 +174,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitFieldInsn(int opcode, String owner, String name, String desc) {
-        // Instrument accesses to static fields. Note that we do not not
-        // instrument PUTSTATIC access as we do not have an example where it is
-        // needed for test selection.
-        if (opcode == Opcodes.GETSTATIC/* || opcode == Opcodes.PUTSTATIC */) {
+        if (opcode == Opcodes.PUTSTATIC) {
+            insertWrittenInvocation(owner, name);
+        } else if (opcode == Opcodes.GETSTATIC) {
             String className = Types.descToInternalName(desc);
             // Collect declaring class.
             if (!Types.isPrimitiveDesc(desc) && !Types.isIgnorableBinName(className)) {
@@ -169,12 +184,35 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             }
             // A supertype of the owner may declare the field.
             // Its initializer records it in the first test only.
-            if (!owner.equals(mClassName)
-                    || (mDeclaredFieldNames != null && !mDeclaredFieldNames.contains(name))) {
+            if (!isDeclaredField(owner, name)) {
                 insertTInvocation0(owner, mProbeCounter.incrementAndGet());
             }
         }
         mv.visitFieldInsn(opcode, owner, name, desc);
+    }
+
+    @Override
+    public void visitInsn(int opcode) {
+        if (mComputingStart != null && opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
+            insertStopInvocation();
+        }
+        mv.visitInsn(opcode);
+    }
+
+    @Override
+    public void visitMaxs(int maxStack, int maxLocals) {
+        if (mComputingStart != null) {
+            Label handler = new Label();
+            // Visited last, hence after the handlers of the method.
+            mv.visitTryCatchBlock(mComputingStart, handler, handler, null);
+            mv.visitLabel(handler);
+            if (mClassVersion >= Opcodes.V1_6) {
+                mv.visitFrame(Opcodes.F_FULL, 0, new Object[0], 1, new Object[] { "java/lang/Throwable" });
+            }
+            insertStopInvocation();
+            mv.visitInsn(Opcodes.ATHROW);
+        }
+        mv.visitMaxs(maxStack, maxLocals);
     }
 
     /**
@@ -218,6 +256,33 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         loadProbeValue(mProbeCounter.incrementAndGet());
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
                 Instr.COVERAGE_MONITOR_FIELD_MNAME, Instr.OBJECT_I_V_DESC, false);
+    }
+
+    private void insertStopInvocation() {
+        loadProbeValue(mComputingProbeId);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                Instr.COVERAGE_MONITOR_STOP_MNAME, Instr.I_V_DESC, false);
+    }
+
+    private void insertWrittenInvocation(String owner, String name) {
+        boolean isDeclared = isDeclaredField(owner, name);
+        if (isDeclared) {
+            // The compiler and JaCoCo write synthetic fields.
+            if (isStaticBlock() || (mDeclaredFields.get(name) & Opcodes.ACC_SYNTHETIC) != 0) {
+                return;
+            }
+            if ((mAccess & Opcodes.ACC_STATIC) != 0 && mMethodDesc.startsWith("()")) {
+                mComputingMethods.add(mMethodName + mMethodDesc);
+            }
+        }
+        mv.visitLdcInsn(Type.getObjectType(owner));
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                isDeclared ? Instr.COVERAGE_MONITOR_WRITTEN_MNAME : Instr.COVERAGE_MONITOR_WRITTEN_HIERARCHY_MNAME,
+                Instr.CLASS_V_DESC, false);
+    }
+
+    private boolean isDeclaredField(String owner, String name) {
+        return owner.equals(mClassName) && mDeclaredFields.containsKey(name);
     }
 
     protected void insertReflectionInvocation(String name, String desc) {
@@ -286,7 +351,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         // as ldc could not load .class prior to version 49 (in theory we
         // could generate a method that does it for us, as the compiler
         // would do, but then we would change bytecode too much).
-        if (isNonInnerClass && mIsNewerThanJava4) {
+        if (isNonInnerClass && mClassVersion >= Opcodes.V1_5) {
             insertTInvocation(className, probeId);
         } else {
             // DEPRECATED: This part is deprecated and should never be executed.
