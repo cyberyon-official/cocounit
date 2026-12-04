@@ -4,7 +4,7 @@
 
   <groupId>pro.cyberyon.cocounit</groupId>
   <artifactId>cocounit-parent</artifactId>
-  <version>1.1.0</version> <!-- CocounitVersion -->
+  <version>1.1.1-SNAPSHOT</version> <!-- CocounitVersion -->
   <packaging>pom</packaging>
 
   <name>${project.groupId}:${project.artifactId}</name>
