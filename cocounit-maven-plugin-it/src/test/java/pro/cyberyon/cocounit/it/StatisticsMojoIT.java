@@ -149,7 +149,7 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
         String[] withoutGit = maven("", STATISTICS);
         Assert.assertEquals(Arrays.asList("2 p.Shared", "1 p.ATest", "1 p.BTest", "1 p.DriverTest"), statistics());
         Assert.assertTrue(String.join("\n", withoutGit), Arrays.stream(withoutGit)
-                .anyMatch(line -> line.matches(".*Cocounit cannot read Git, .*none.*")));
+                .anyMatch(line -> line.matches(".*Cocounit cannot read Git, .*fatal: .*")));
 
         Files.delete(path(".git"));
         git("init", "-q", "-b", "main");
