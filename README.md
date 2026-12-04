@@ -134,6 +134,36 @@ From Java 24, Java warns that the SQLite driver uses native access.  To
 turn this warning off, add `--enable-native-access=ALL-UNNAMED` to the
 `argLine` of Surefire, and to `MAVEN_OPTS` for Maven's own JVM.
 
+### GitLab CI
+
+With the GitLab cache, a new merge request starts from the databases of
+its target branch, here `develop`.  Its first pipeline then runs only the
+tests that its changes affect, instead of all of them:
+
+```yaml
+test:
+  script:
+    - ./mvnw verify
+  cache:
+    key: cocounit-$CI_COMMIT_REF_SLUG
+    fallback_keys:
+      - cocounit-develop
+    paths:
+      - "**/.cocounit/cocounit.db"
+```
+
+- Run this job on `develop` too: it fills the cache that merge requests
+  start from.
+- Runners on several machines need a
+  [distributed cache](https://docs.gitlab.com/runner/configuration/autoscale/#distributed-runners-caching).
+- If `develop` is a protected branch, most merge requests cannot read its
+  cache until you clear "Use separate caches for protected branches" in
+  the CI/CD settings.  Every developer can then also change the cache of
+  `develop`: do it only if you trust them all.
+- If the job passes despite failing tests (`testFailureIgnore`), set
+  `forcefailing`.  Otherwise, tests that failed on `develop` can be
+  skipped in the merge request.
+
 ### Statistics
 
 After a test run, `mvn cocounit:statistics` in the root project prints,
