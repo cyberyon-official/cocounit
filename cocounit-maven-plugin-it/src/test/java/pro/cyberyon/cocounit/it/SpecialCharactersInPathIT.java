@@ -17,20 +17,32 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
 import org.junit.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
-public class WithSpaceSurefireIT extends AbstractSurefireIT {
+public class SpecialCharactersInPathIT extends AbstractSurefireIT {
 
     @Test
-    public void testWithSpace() throws Exception {
-        String testName = "with space";
-        String surefireVersion = "-DsurefireVersion=2.17";
+    public void testsAreSelectedInPathWithSpecialCharacters() throws Exception {
+        String testName = "it's a&b=c,d";
+        // On Linux, Surefire 2.22.2 fails on the apostrophe.
+        String surefireVersion = "-DsurefireVersion=3.5.2";
 
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
         executeCleanTestStep(testName, 0, 4, surefireVersion);
         executeCleanTestStep(testName, 0, 0, surefireVersion);
+        File aTest = new File(getTestDir(testName), "src/test/java/p/ATest.java");
+        String original = new String(Files.readAllBytes(aTest.toPath()), StandardCharsets.UTF_8);
+        try {
+            Files.write(aTest.toPath(), original.replace("ATest {", "ATest { int field;").getBytes(StandardCharsets.UTF_8));
+            executeCleanTestStep(testName, 0, 2, surefireVersion);
+        } finally {
+            Files.write(aTest.toPath(), original.getBytes(StandardCharsets.UTF_8));
+        }
     }
 }
