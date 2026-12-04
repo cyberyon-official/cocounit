@@ -18,233 +18,337 @@
 package pro.cyberyon.cocounit.data;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.Driver;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.hash.Hasher;
-import pro.cyberyon.cocounit.log.Log;
+import pro.cyberyon.cocounit.util.FileUtil;
+import pro.cyberyon.cocounit.util.Types;
 
 /**
- * API for storing/reading dependencies. Currently there is no
- * enforcement, but it is expected that subclasses write/read
- * magic/version sequence as the first several bytes/characters.
+ * Reads and writes a module's database.
  */
-public abstract class Storer {
+public final class Storer {
+
+    private static final String DATABASE_FILE_NAME = "cocounit.db";
+
+    private static final String LOCK_TIMEOUT_MS = "10000";
+
+    /** Path of cocounit-core in a Maven repository */
+    private static final String CORE_REPOSITORY_PATH = "/pro/cyberyon/cocounit/cocounit-core/";
+
+    private static final String SELECT_DEPENDENCIES = "WITH RECURSIVE Path(id, name) AS ("
+            + " SELECT id, name FROM Segment WHERE parentId IS NULL UNION ALL"
+            + " SELECT Segment.id, Path.name || '/' || Segment.name"
+            + " FROM Path JOIN Segment ON Segment.parentId = Path.id)"
+            + " SELECT Path.name || '/' || File.name, Checksum.value FROM Test"
+            + " JOIN Dependency ON Dependency.testId = Test.id JOIN Checksum ON Checksum.id = Dependency.checksumId"
+            + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId"
+            + " WHERE Test.className = ? AND Test.methodName ";
+
+    private static ClassLoader sDriverLoader;
+
+    private final File mDatabase;
+
+    /** Symbolic root to the URL of its current directory */
+    private final Map<String, String> mRoots = new LinkedHashMap<String, String>();
+
+    private boolean mIsOff;
 
     /**
-     * Storing mode.
+     * Constructor; opens nothing.
      */
-    public enum Mode {
-        TXT("# 1"), PREFIX_TXT("# 4");
+    public Storer(File rootDir) {
+        this.mDatabase = new File(rootDir.getAbsoluteFile(), DATABASE_FILE_NAME);
 
-        /** Magic/version sequence */
-        private final String mMagicSequence;
-
-        /**
-         * Constructor.
-         * 
-         * @param magicSequence
-         *            Magic/version sequence associated with mode.
-         */
-        private Mode(String magicSequence) {
-            this.mMagicSequence = magicSequence;
+        String core = Types.getResource(Storer.class).toExternalForm();
+        int repositoryEnd = core.lastIndexOf(CORE_REPOSITORY_PATH);
+        if (repositoryEnd != -1) {
+            mRoots.put("repository:/", core.substring("jar:".length(), repositoryEnd + 1));
         }
-
-        /**
-         * Returns magic/version sequence for this mode.
-         * 
-         * @return Magic/version sequence.
-         */
-        public String getMagicSequence() {
-            return mMagicSequence;
+        File module = rootDir.getAbsoluteFile().getParentFile();
+        mRoots.put("module:/", module.toURI().toString());
+        File project = module;
+        while (project.getParentFile() != null && new File(project.getParentFile(), "pom.xml").exists()) {
+            project = project.getParentFile();
         }
+        mRoots.put("project:/", project.toURI().toString());
+    }
 
-        /**
-         * This method guarantees to return a correct mode if one is not cannot
-         * be parsed.
-         * 
-         * @param text
-         *            Mode as provides in configuration.
-         * 
-         * @return Storing mode.
-         */
-        public static Mode fromString(String text) {
-            if (text != null) {
-                for (Mode b : Mode.values()) {
-                    if (text.equalsIgnoreCase(b.name())) {
-                        return b;
-                    }
-                }
+    /**
+     * Returns the dependencies of a test.
+     * An empty method name means the test class.
+     */
+    public synchronized Set<RegData> load(String className, String methodName) {
+        return selectDependencies("= ?", className, methodName);
+    }
+
+    /**
+     * Returns the dependencies of all test methods of a test class.
+     */
+    public synchronized Set<RegData> loadMethodDependencies(String className) {
+        return selectDependencies("<> ''", className);
+    }
+
+    /**
+     * Removes the dependencies of all test methods of a test class.
+     */
+    public synchronized void removeMethodDependencies(String className) {
+        // @Research(if statement).
+        if (mIsOff || mDatabase.length() == 0 || !Config.X_DEPENDENCIES_SAVE_V) {
+            return;
+        }
+        try (Connection connection = open()) {
+            update(connection, "DELETE FROM Dependency WHERE testId IN"
+                    + " (SELECT id FROM Test WHERE className = ? AND methodName <> '')", className);
+        } catch (Exception | LinkageError ex) {
+            turnOff(ex);
+        }
+    }
+
+    /**
+     * Replaces the dependencies that {@link #load} returns.
+     */
+    public synchronized void save(String className, String methodName, Set<RegData> regData) {
+        // @Research(if statement).
+        if (mIsOff || !Config.X_DEPENDENCIES_SAVE_V) {
+            return;
+        }
+        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+            begin(statement);
+            update(connection, "INSERT OR IGNORE INTO Test(className, methodName) VALUES (?, ?)", className, methodName);
+            int testId;
+            try (PreparedStatement select = connection.prepareStatement(
+                    "SELECT id FROM Test WHERE className = ? AND methodName = ?")) {
+                testId = selectId(select, className, methodName);
             }
-            return TXT;
+            update(connection, "DELETE FROM Dependency WHERE testId = ?", testId);
+            saveDependencies(connection, testId, regData);
+            statement.executeUpdate("COMMIT");
+        } catch (Exception | LinkageError ex) {
+            turnOff(ex);
         }
     }
 
-    /** Mode of this storer */
-    protected final Mode mMode;
-
     /**
-     * Constructor.
+     * Returns the test classes, after deleting a corrupted database.
+     * No test JVM may be running.
      */
-    protected Storer(Mode mode) {
-        this.mMode = mode;
+    public synchronized List<String> loadTestClasses() {
+        if (isCorrupted() && !mDatabase.delete()) {
+            turnOff(new IOException("the file is corrupted and cannot be deleted"));
+        }
+        return selectNames("SELECT className FROM Test WHERE methodName = '' ORDER BY className");
     }
 
     /**
-     * Loads regression data.
+     * Returns the test classes that failed on their last run.
      */
-    public final Set<RegData> load(String dirName, String fullName) {
-        return load(openFileRead(dirName, fullName, fullName, null));
+    public synchronized List<String> loadFailingClasses() {
+        return selectNames("SELECT className FROM Test WHERE failing = 1 ORDER BY className");
     }
 
     /**
-     * Loads regression data.
+     * Saves whether the last run of a test class failed.
      */
-    public final Set<RegData> load(String dirName, String className, String methodName) {
-        String fullName = className + '.' + methodName;
-        return load(openFileRead(dirName, fullName, className, methodName));
-    }
-
-    /**
-     * Saves regression data.
-     */
-    public final void save(String dirName, String fullName, Set<RegData> hashes) {
-        // @Research(if statement).
-        if (!Config.X_DEPENDENCIES_SAVE_V) {
+    public synchronized void saveOutcome(String className, boolean isFailing) {
+        if (mIsOff) {
             return;
         }
-        // Ensure that the directory for coverage exists.
-        new File(dirName).mkdirs();
-        save(openFileWrite(dirName, fullName, fullName, null), hashes);
-    }
-
-    /**
-     * Saves regression data.
-     */
-    public final void save(String dirName, String className, String methodName, Set<RegData> regData) {
-        // @Research(if statement).
-        if (!Config.X_DEPENDENCIES_SAVE_V) {
-            return;
+        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+            begin(statement);
+            update(connection, "INSERT INTO Test(className, methodName, failing) VALUES (?, '', ?)"
+                    + " ON CONFLICT (className, methodName) DO UPDATE SET failing = excluded.failing"
+                    + " WHERE failing <> excluded.failing", className, isFailing ? 1 : 0);
+            statement.executeUpdate("COMMIT");
+        } catch (Exception | LinkageError ex) {
+            turnOff(ex);
         }
-        // Ensure that the directory for coverage exists.
-        new File(dirName).mkdir();
-        String fullName = className + '.' + methodName;
-        save(openFileWrite(dirName, fullName, className, methodName), regData);
     }
-
-    /**
-     * Loading actual data from the given stream. Implementation in subclasses
-     * should have matching load and save methods.
-     * 
-     * @param fis
-     *            Stream that contains regression information.
-     * @return Regression data.
-     */
-    protected abstract Set<RegData> extendedLoad(FileInputStream fis);
-
-    /**
-     * Saving regression data to the given stream. Implementation in subclasses
-     * should have matching load and save methods.
-     * 
-     * @param fos
-     *            Stream that stores regression information.
-     * @param hashes
-     *            Regression info as mapping URL(ExternalForm)->hash.
-     */
-    protected abstract void extendedSave(FileOutputStream fos, Set<RegData> hashes);
 
     // INTERNAL
 
-    private final Set<RegData> load(FileInputStream fis) {
-        if (fis != null) {
-            return extendedLoad(fis);
-        } else {
-            return Collections.emptySet();
-        }
+    private static void begin(Statement statement) throws IOException, SQLException {
+        byte[] schema = FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql"));
+        statement.executeUpdate("BEGIN IMMEDIATE;" + new String(schema, StandardCharsets.UTF_8));
     }
 
-    private final void save(FileOutputStream fos, Set<RegData> hashes) {
-        if (fos != null) {
-            extendedSave(fos, hashes);
-        }
-    }
-
-    /**
-     * Opens {@link FileInputStream}. This method checks if file name is too
-     * long and hashes the file name. If there are some other problems, the
-     * method gives up and returns null.
-     * 
-     * @param dirName
-     *            Destination directory.
-     * @param fullName
-     *            Name of the file.
-     * @return Opened {@link FileInputStream} or null if operation was not
-     *         successful.
-     */
-    private static FileInputStream openFileRead(String dirName, String fullName, String firstPart, String secondPart) {
-        try {
-            return new FileInputStream(new File(dirName, fullName));
-        } catch (FileNotFoundException ex1) {
-            // If file name is too long hash it and try again.
-            String message = ex1.getMessage();
-            if (message != null && message.contains("File name too long")) {
-                if (secondPart != null) {
-                    long hashedSecondPart = Hasher.hashString(secondPart);
-                    fullName = firstPart + "." + Long.toString(hashedSecondPart);
-                    // Note that we pass fullName as the second argument too.
-                    return openFileRead(dirName, fullName, fullName, null);
-                } else if (firstPart != null) {
-                    long hashedFirstPart = Hasher.hashString(firstPart);
-                    fullName = Long.toString(hashedFirstPart);
-                    return openFileRead(dirName, fullName, null, null);
-                } else {
-                    // No hope.
-                    Log.w("Could not open file for reading (name too long) " + fullName);
+    private void saveDependencies(Connection connection, int testId, Set<RegData> regData) throws SQLException {
+        Map<String, Integer> segmentIds = new HashMap<String, Integer>();
+        try (PreparedStatement insertSegment = connection.prepareStatement(
+                    "INSERT INTO Segment(parentId, name, kind) SELECT ?1, ?2, ?3 WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM Segment WHERE parentId IS ?1 AND name = ?2)");
+                PreparedStatement selectSegment = connection.prepareStatement(
+                    "SELECT id FROM Segment WHERE parentId IS ? AND name = ?");
+                PreparedStatement insertFile = connection.prepareStatement(
+                    "INSERT OR IGNORE INTO File(segmentId, name, kind) VALUES (?, ?, ?)");
+                PreparedStatement insertChecksum = connection.prepareStatement(
+                    "INSERT OR IGNORE INTO Checksum(fileId, value)"
+                    + " SELECT id, ?3 FROM File WHERE segmentId = ?1 AND name = ?2");
+                PreparedStatement insertDependency = connection.prepareStatement(
+                    "INSERT INTO Dependency(testId, checksumId) SELECT ?4, Checksum.id"
+                    + " FROM File JOIN Checksum ON Checksum.fileId = File.id"
+                    + " WHERE File.segmentId = ?1 AND File.name = ?2 AND Checksum.value = ?3")) {
+            for (RegData regDatum : regData) {
+                String url = regDatum.getURLExternalForm();
+                for (Map.Entry<String, String> root : mRoots.entrySet()) {
+                    url = url.replace(root.getValue(), root.getKey());
                 }
+                int slash = url.lastIndexOf('/');
+                String name = url.substring(slash + 1);
+                int segmentId = saveSegment(insertSegment, selectSegment, segmentIds, url.substring(0, slash));
+                bind(insertFile, segmentId, name, name.endsWith(".class") ? "CLASS" : "DATA").executeUpdate();
+                bind(insertChecksum, segmentId, name, regDatum.getHash()).executeUpdate();
+                bind(insertDependency, segmentId, name, regDatum.getHash(), testId).executeUpdate();
             }
-            return null;
         }
     }
 
-    /**
-     * Opens {@link FileOutputStream}. This method checks if file name is too
-     * long and hashes the name of the file. If there are other problems, this
-     * method gives up and returns null.
-     * 
-     * @param dirName
-     *            Destination directory.
-     * @param fullName
-     *            File name.
-     * @return {@link FileOutputStream} or null if operation was not successful.
-     */
-    private static FileOutputStream openFileWrite(String dirName, String fullName, String firstPart, String secondPart) {
-        try {
-            return new FileOutputStream(new File(dirName, fullName));
-        } catch (FileNotFoundException ex1) {
-            // If file name is too long hash it and try again.
-            String message = ex1.getMessage();
-            if (message != null && message.contains("File name too long")) {
-                if (secondPart != null) {
-                    long hashedSecondPart = Hasher.hashString(secondPart);
-                    fullName = firstPart + "." + Long.toString(hashedSecondPart);
-                    // Invoke again with firstPart.HASH(secondPart).
-                    return openFileWrite(dirName, fullName, fullName, null);
-                } else if (firstPart != null) {
-                    long hashedFirstPart = Hasher.hashString(firstPart);
-                    fullName = Long.toString(hashedFirstPart);
-                    return openFileWrite(dirName, fullName, null, null);
-                } else {
-                    // No hope.
-                    Log.w("Could not open file for writing (name too long) " + fullName);
-                }
-            } else {
-                Log.w("Could not open file for writing " + fullName + " " + ex1.getMessage());
-            }
-            return null;
+    private static int saveSegment(PreparedStatement insert, PreparedStatement select, Map<String, Integer> segmentIds,
+            String path) throws SQLException {
+        Integer id = segmentIds.get(path);
+        if (id == null) {
+            int slash = path.lastIndexOf('/');
+            String name = path.substring(slash + 1);
+            Integer parentId = slash == -1 ? null : saveSegment(insert, select, segmentIds, path.substring(0, slash));
+            String kind = parentId == null ? "ROOT" : name.endsWith("!") ? "ARCHIVE" : "DIRECTORY";
+            bind(insert, parentId, name, kind).executeUpdate();
+            id = selectId(select, parentId, name);
+            segmentIds.put(path, id);
         }
+        return id;
+    }
+
+    private boolean isCorrupted() {
+        if (mIsOff || mDatabase.length() == 0) {
+            return false;
+        }
+        try (Connection connection = open(); Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery("PRAGMA integrity_check")) {
+            return !result.next() || !"ok".equals(result.getString(1));
+        } catch (Exception | LinkageError ex) {
+            // SQLITE_CORRUPT and SQLITE_NOTADB.
+            if (ex instanceof SQLException
+                    && (((SQLException) ex).getErrorCode() == 11 || ((SQLException) ex).getErrorCode() == 26)) {
+                return true;
+            }
+            turnOff(ex);
+            return false;
+        }
+    }
+
+    private Set<RegData> selectDependencies(String methodCondition, String... parameters) {
+        Set<RegData> regData = new HashSet<RegData>();
+        for (String[] row : select(SELECT_DEPENDENCIES + methodCondition, parameters)) {
+            String url = row[0];
+            for (Map.Entry<String, String> root : mRoots.entrySet()) {
+                url = url.replace(root.getKey(), root.getValue());
+            }
+            regData.add(new RegData(url, row[1]));
+        }
+        return regData;
+    }
+
+    private List<String> selectNames(String sql) {
+        List<String> names = new ArrayList<String>();
+        for (String[] row : select(sql)) {
+            names.add(row[0]);
+        }
+        return names;
+    }
+
+    private List<String[]> select(String sql, String... parameters) {
+        // Opening a missing file would create it.
+        if (mIsOff || mDatabase.length() == 0) {
+            return Collections.emptyList();
+        }
+        List<String[]> rows = new ArrayList<String[]>();
+        try (Connection connection = open(); PreparedStatement statement = connection.prepareStatement(sql);
+                ResultSet result = bind(statement, (Object[]) parameters).executeQuery()) {
+            int numOfColumns = result.getMetaData().getColumnCount();
+            while (result.next()) {
+                String[] row = new String[numOfColumns];
+                for (int i = 0; i < numOfColumns; i++) {
+                    row[i] = result.getString(i + 1);
+                }
+                rows.add(row);
+            }
+            return rows;
+        } catch (Exception | LinkageError ex) {
+            turnOff(ex);
+            // Some dependencies without the others would skip affected tests.
+            return Collections.emptyList();
+        }
+    }
+
+    private static void update(Connection connection, String sql, Object... parameters) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            bind(statement, parameters).executeUpdate();
+        }
+    }
+
+    private static int selectId(PreparedStatement select, Object... parameters) throws SQLException {
+        try (ResultSet result = bind(select, parameters).executeQuery()) {
+            result.next();
+            return result.getInt(1);
+        }
+    }
+
+    private static PreparedStatement bind(PreparedStatement statement, Object... parameters) throws SQLException {
+        for (int i = 0; i < parameters.length; i++) {
+            statement.setObject(i + 1, parameters[i]);
+        }
+        return statement;
+    }
+
+    /** DriverManager would load the project's drivers too early. */
+    private Connection open() throws Exception {
+        mDatabase.getParentFile().mkdirs();
+        Properties properties = new Properties();
+        properties.setProperty("busy_timeout", LOCK_TIMEOUT_MS);
+        try {
+            return (Connection) Class.forName("org.sqlite.jdbc4.JDBC4Connection", true, getDriverLoader())
+                    .getConstructor(String.class, String.class, Properties.class)
+                    .newInstance("jdbc:sqlite:" + mDatabase, mDatabase.getPath(), properties);
+        } catch (InvocationTargetException ex) {
+            if (ex.getCause() instanceof Exception) {
+                throw (Exception) ex.getCause();
+            }
+            throw new SQLException(ex.getCause());
+        }
+    }
+
+    private static synchronized ClassLoader getDriverLoader() throws MalformedURLException {
+        if (sDriverLoader == null) {
+            URL directory = new URL(Types.getResource(Storer.class), "../sqlite/");
+            sDriverLoader = new URLClassLoader(new URL[] { directory }, Driver.class.getClassLoader());
+        }
+        return sDriverLoader;
+    }
+
+    private void turnOff(Throwable cause) {
+        mIsOff = true;
+        System.err.println("WARNING: Cocounit cannot use " + mDatabase + " (" + cause + "): it runs the tests whose"
+                + " dependencies it cannot read, and records nothing more in this JVM. Causes and remedies:"
+                + " https://github.com/cyberyon-official/cocounit#database");
     }
 }

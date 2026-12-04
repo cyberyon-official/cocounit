@@ -37,6 +37,8 @@ public class CollectLoadedCFT implements ClassFileTransformer {
     private static final String JUNIT_FRAMEWORK_URL_PART = "!/" + Names.JUNIT_FRAMEWORK_PACKAGE_VM;
     private static final String ORG_JUNIT_URL_PART = "!/" + Names.ORG_JUNIT_PACKAGE_VM;
     private static final String ORG_HAMCREST_URL_PART = "!/" + Names.ORG_HAMCREST_VM;
+    /** Cocounit's jar also holds its database driver */
+    private static final String COCOUNIT_URL_PART = "!/" + Names.COCOUNIT_PACKAGE_VM + "/";
     private static final String ORG_APACHE_MAVEN_URL_PART = "!/" + Names.ORG_APACHE_MAVEN_VM;
 
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
@@ -60,6 +62,7 @@ public class CollectLoadedCFT implements ClassFileTransformer {
 
     private static boolean isWellKnownUrl(String externalForm) {
         return externalForm.contains(ORG_JUNIT_URL_PART) || externalForm.contains(JUNIT_FRAMEWORK_URL_PART)
-                || externalForm.contains(ORG_HAMCREST_URL_PART) || externalForm.contains(ORG_APACHE_MAVEN_URL_PART);
+                || externalForm.contains(ORG_HAMCREST_URL_PART) || externalForm.contains(ORG_APACHE_MAVEN_URL_PART)
+                || externalForm.contains(COCOUNIT_URL_PART);
     }
 }

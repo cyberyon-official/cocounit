@@ -18,20 +18,15 @@
 package pro.cyberyon.cocounit.data;
 
 import java.io.File;
-import java.io.FileFilter;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.hash.Hasher;
 import pro.cyberyon.cocounit.io.FileRecorder;
 import pro.cyberyon.cocounit.log.Log;
@@ -43,14 +38,11 @@ import pro.cyberyon.cocounit.research.Research;
  */
 public final class DependencyAnalyzer {
 
-    /** "Method" name when saving coverage per test class */
-    public static final String CLASS_EXT = "clz";
+    /** Suffix of a test class in the run log */
+    private static final String CLASS_EXT = "clz";
 
-    /** "Method" name when storing coverage for arbitrary run */
-    public static final String COV_EXT = "cov";
-
-    /** Cache: file->modified (note that we limit the size); cannot switch to Set */
-    private final Map<String, Boolean> mUrlExternalForm2Modified;
+    /** Suffix of an arbitrary run in the run log */
+    private static final String COV_EXT = "cov";
 
     /** Cache of test->run mappings; useful if there are Parameterized tests (note that we limit the size) */
     private final Map<String, Boolean> mFullTestName2Rerun;
@@ -77,7 +69,6 @@ public final class DependencyAnalyzer {
         this.mRootDir = Config.ROOT_DIR_V;
         this.mDependenciesAppend = Config.DEPENDENCIES_APPEND_V;
 
-        this.mUrlExternalForm2Modified = new HashMap<String, Boolean>();
         this.mFullTestName2Rerun = new HashMap<String, Boolean>();
     }
 
@@ -86,12 +77,12 @@ public final class DependencyAnalyzer {
     }
     
     public synchronized void endCoverage(String name) {
-        endCoverage(name, COV_EXT);
+        endCoverage(name, true);
     }
 
     public synchronized boolean isAffected(String name) {
         String fullMethodName = name + "." + COV_EXT;
-        Set<RegData> regData = mStorer.load(mRootDir, name, COV_EXT);
+        Set<RegData> regData = mStorer.load(name, "");
         boolean isAffected = isAffected(regData);
         recordTestAffectedOutcome(fullMethodName, isAffected);
         return isAffected;
@@ -145,7 +136,7 @@ public final class DependencyAnalyzer {
         if (isOnMustRunList(className)) {
             return;
         }
-        endCoverage(className, CLASS_EXT, isCleanCollected);
+        endCoverage(className, isCleanCollected);
     }
     
     /**
@@ -163,30 +154,24 @@ public final class DependencyAnalyzer {
         }
         boolean isAffected = true;
         String fullMethodName = className + "." + CLASS_EXT;
-        Set<RegData> regData = mStorer.load(mRootDir, className, CLASS_EXT);
+        Set<RegData> regData = mStorer.load(className, "");
         isAffected = isAffected(regData);
         recordTestAffectedOutcome(fullMethodName, isAffected);
         return isAffected;
     }
 
     // TEST (METHOD) LEVEL; used for JUnit 5 method-level selection.
-    // Dependencies of tests are stored in a subdirectory of the root
-    // directory (so that tools that find non-affected classes from the
-    // root directory are not impacted), one file per test, named
-    // className.testName.
 
     /**
      * Saves the given dependencies (URLs) of the given test.
      */
     public synchronized void saveTestDependencies(String className, String testName, String[] externalForms) {
-        File testsDir = getTestsDir();
-        testsDir.mkdirs();
         Map<String, String> hashes = mHasher.hashExternalForms(externalForms);
         Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
         for (Entry<String, String> entry : hashes.entrySet()) {
             regData.add(new RegData(entry.getKey(), entry.getValue()));
         }
-        mStorer.save(testsDir.getAbsolutePath(), className, testName, regData);
+        mStorer.save(className, testName, regData);
     }
 
     /**
@@ -194,8 +179,7 @@ public final class DependencyAnalyzer {
      * dependencies are not known or any of them changed.
      */
     public synchronized boolean isTestAffected(String className, String testName) {
-        Set<RegData> regData = mStorer.load(getTestsDir().getAbsolutePath(), className, testName);
-        return isAffected(regData);
+        return isAffected(mStorer.load(className, testName));
     }
 
     /**
@@ -203,38 +187,14 @@ public final class DependencyAnalyzer {
      * class (for which dependencies were saved).
      */
     public synchronized String[] loadTestDependencyURLs(String className) {
-        Set<String> externalForms = new HashSet<String>();
-        for (File file : listTestFiles(className)) {
-            Set<RegData> regData = mStorer.load(file.getParent(), file.getName());
-            if (regData != null) {
-                for (RegData datum : regData) {
-                    externalForms.add(datum.getURLExternalForm());
-                }
-            }
-        }
-        return externalForms.toArray(new String[externalForms.size()]);
+        return extractExternalForms(mStorer.loadMethodDependencies(className));
     }
 
     /**
      * Removes the dependencies of all tests of the given class.
      */
     public synchronized void removeTestDependencies(String className) {
-        for (File file : listTestFiles(className)) {
-            file.delete();
-        }
-    }
-
-    private File getTestsDir() {
-        return new File(new File(mRootDir), Names.JUNIT5_TESTS_DIR_NAME);
-    }
-
-    private File[] listTestFiles(final String className) {
-        File[] files = getTestsDir().listFiles(new FileFilter() {
-            public boolean accept(File file) {
-                return file.isFile() && file.getName().startsWith(className + ".");
-            }
-        });
-        return files == null ? new File[0] : files;
+        mStorer.removeMethodDependencies(className);
     }
 
     // INTERNAL
@@ -288,12 +248,12 @@ public final class DependencyAnalyzer {
         // We force the execution as the execution may differ and we union
         // the coverage (load the old one and new one will be appended).
         if (mFullTestName2Rerun.containsKey(fullMethodName)) {
-            Set<RegData> regData = mStorer.load(mRootDir, className, methodName);
+            Set<RegData> regData = mStorer.load(className, "");
             CoverageMonitor.addURLs(extractExternalForms(regData));
             return mFullTestName2Rerun.get(fullMethodName);
         }
 
-        Set<RegData> regData = mStorer.load(mRootDir, className, methodName);
+        Set<RegData> regData = mStorer.load(className, "");
         boolean isAffected = isAffected(regData);
         if (isRecordAffectedOutcome) {
             recordTestAffectedOutcome(fullMethodName, isAffected);
@@ -324,17 +284,8 @@ public final class DependencyAnalyzer {
         return externalForms;
     }
     
-    private void endCoverage(String className, String methodName) {
-        endCoverage(className, methodName, true);
-    }
-
-    private void endCoverage(String className, String methodName, boolean isCleanCollected) {
-        Map<String, String> hashes = mHasher.hashExternalForms(CoverageMonitor.getURLs());
-        Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
-        for (Entry<String, String> entry : hashes.entrySet()) {
-            regData.add(new RegData(entry.getKey(), entry.getValue()));
-        }
-        mStorer.save(mRootDir, className, methodName, regData);
+    private void endCoverage(String className, boolean isCleanCollected) {
+        saveTestDependencies(className, "", CoverageMonitor.getURLs());
         // Clean monitor after the test finished the execution
         if (isCleanCollected) {
             CoverageMonitor.clean();
@@ -355,29 +306,12 @@ public final class DependencyAnalyzer {
      */
     private boolean hasHashChanged(Set<RegData> regData) {
         for (RegData el : regData) {
-            if (hasHashChanged(mHasher, el)) {
+            if (!mHasher.hashURL(el.getURLExternalForm()).equals(el.getHash())) {
                 Log.d("CHANGED", el.getURLExternalForm());
                 return true;
             }
         }
         return false;
-    }
-
-    /**
-     * Hashes file and compares with the old hash. If hashes are different,
-     * return true; false otherwise
-     */
-    private boolean hasHashChanged(Hasher hasher, RegData regDatum) {
-        String urlExternalForm = regDatum.getURLExternalForm();
-        Boolean modified = mUrlExternalForm2Modified.get(urlExternalForm);
-        if (modified != null) {
-            return modified;
-        }
-        // Check hash
-        String newHash = hasher.hashURL(urlExternalForm);
-        modified = !newHash.equals(regDatum.getHash());
-        mUrlExternalForm2Modified.put(urlExternalForm, modified);
-        return modified;
     }
 
     @Research

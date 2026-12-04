@@ -27,12 +27,6 @@ public final class Names {
     // Configuration.
     public static final String COCOUNIT_ROOT_DIR_NAME = ".cocounit";
 
-    /** Directory (inside root directory) for test results */
-    public static final String TEST_RESULTS_DIR_NAME = "test-results";
-
-    /** Directory (inside root directory) for dependencies of JUnit 5 test methods */
-    public static final String JUNIT5_TESTS_DIR_NAME = "junit5-tests";
-
     /** Directory (inside root directory) for instrumented files */
     public static final String INSTRUMENTED_CLASSES_DIR_NAME = "bank";
 

@@ -24,7 +24,6 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 public class SingleForkIT extends AbstractIT {
@@ -41,8 +40,8 @@ public class SingleForkIT extends AbstractIT {
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
 
         javacJava(testName, "CTest.java", "C1.java", "");
-        Assert.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V + "." + DependencyAnalyzer.COV_EXT, "C1.class"));
-        Assert.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V + "." + DependencyAnalyzer.COV_EXT, "CTest.class"));
+        Assert.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V, "C1.class"));
+        Assert.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V, "CTest.class"));
     }
 
     protected void javacJava(String testName, String testClass, String cut, String cocounitOptions) throws Exception {

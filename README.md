@@ -43,7 +43,8 @@ to add.
 </plugin>
 ```
 
-Dependencies are stored in the `.cocounit` directory of each module.
+Dependencies are stored in the `.cocounit` directory of each module (see
+[Database](#database)).
 
 | Parameter (property) | Default | Description |
 | -------------------- | ------- | ----------- |
@@ -99,6 +100,39 @@ skipped p.BTest
 
 Test classes without collected dependencies (e.g., new ones) always
 run and are not listed.  Run Maven with `-X` to also log the list.
+
+### Database
+
+Each module has one SQLite database, `.cocounit/cocounit.db`.  It stays
+valid when the project or the local Maven repository moves, e.g. in a CI
+cache.  Any SQLite client can query it.  For example, to list the test
+classes that depend on `p.Shared`:
+
+```sql
+SELECT DISTINCT Test.className
+FROM Test
+JOIN Dependency ON Dependency.testId = Test.id
+JOIN Checksum ON Checksum.id = Dependency.checksumId
+JOIN File ON File.id = Checksum.fileId
+JOIN Segment ON Segment.id = File.segmentId
+WHERE Segment.name = 'p' AND File.name = 'Shared.class'
+ORDER BY Test.className;
+```
+
+`Segment.name` is the last part of the package.
+
+When Cocounit cannot use the database, it prints a warning and runs the
+tests whose dependencies it cannot read.  Possible causes:
+
+- another program locks the database: close that program;
+- the database is damaged: run `mvn cocounit:clean`;
+- SQLite does not support the machine, or the JVM refuses native access.
+
+Cocounit needs the `java.sql` module, which some reduced Java runtimes lack.
+
+From Java 24, Java warns that the SQLite driver uses native access.  To
+turn this warning off, add `--enable-native-access=ALL-UNNAMED` to the
+`argLine` of Surefire, and to `MAVEN_OPTS` for Maven's own JVM.
 
 ### File dependencies
 

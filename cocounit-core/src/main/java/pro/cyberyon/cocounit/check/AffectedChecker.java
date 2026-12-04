@@ -18,29 +18,18 @@
 package pro.cyberyon.cocounit.check;
 
 import java.io.File;
-import java.io.FilenameFilter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.data.Storer;
-import pro.cyberyon.cocounit.hash.Hasher;
 
 /**
- * Checks all files in coverage directory based on configuration and print the
- * list of classes that are NOT affected. Note the following:
- * 1) if a single test is affected (in case when we collect coverage per test),
- * we assume that entire class is affected, and 2) we have problem with
- * deleted/renamed test methods, as we may claim that a class is affected (due
- * to stale coverage) and not exclude class (however note that we will catch
- * that something does not have to be executed in runtime if we check again).
+ * Finds the test classes that are not affected.
  */
 public class AffectedChecker {
 
@@ -138,15 +127,8 @@ public class AffectedChecker {
      *         latest run
      */
     public static List<String> findRecentlyFailingClasses(File workingDirectory, String options) {
-        File testResultsDir = new File(loadRootDir(workingDirectory, options), Names.TEST_RESULTS_DIR_NAME);
-        // All files correspond to classes that have been failing.
-        List<String> allFailing = new ArrayList<String>();
-        if (testResultsDir.exists()) {
-            for (File file : testResultsDir.listFiles()) {
-                allFailing.add(file.getName());
-            }
-        }
-        return formatNonAffectedClassesForAntAndMaven(allFailing);
+        Storer storer = new Storer(loadRootDir(workingDirectory, options));
+        return formatNonAffectedClassesForAntAndMaven(storer.loadFailingClasses());
     }
     
     // INTERNAL
@@ -168,14 +150,16 @@ public class AffectedChecker {
     private static List<String> findNonAffectedClasses(String depsDirName, Set<String> allClasses,
             Set<String> affectedClasses) {
         Config.ROOT_DIR_V = depsDirName;
-        File depsDir = new File(Config.ROOT_DIR_V);
-        
-        if (checkIfDoesNotExist(depsDir)) {
-            return Collections.emptyList();
-        }
+        Storer storer = Config.createStorer();
+        DependencyAnalyzer analyzer = Config.createDepenencyAnalyzer(storer);
 
         // Find affected test classes.
-        includeAffected(allClasses, affectedClasses, getSortedFiles(depsDir));
+        for (String className : storer.loadTestClasses()) {
+            allClasses.add(className);
+            if (analyzer.isTestAffected(className, "")) {
+                affectedClasses.add(className);
+            }
+        }
 
         // Find test classes that are not affected.
         List<String> nonAffectedClasses = new ArrayList<String>(new HashSet<String>(allClasses));
@@ -184,29 +168,6 @@ public class AffectedChecker {
         return nonAffectedClasses;
     }
 
-    private static boolean checkIfDoesNotExist(File coverageDir) {
-        return coverageDir == null || !coverageDir.exists();
-    }
-
-    private static List<File> getSortedFiles(File coverageDir) {
-        List<File> sortedFiles = new ArrayList<File>();
-        File[] files = coverageDir.listFiles(new FilenameFilter() {
-            public boolean accept(File dir, String name) {
-                // Exclude tool files.
-                return (!name.contains(Names.VERBOSE_FILE_NAME) && !name.contains(Names.RUN_INFO_FILE_NAME));
-            }
-        });
-        // It can be null when directory still does not exists.
-        if (files == null) return sortedFiles;
-        sortedFiles = new ArrayList<File>(Arrays.asList(files));
-        Collections.sort(sortedFiles, new Comparator<File>() {
-            public int compare(File o1, File o2) {
-                return o1.getName().compareTo(o2.getName());
-            }
-        });
-        return sortedFiles;
-    }
-    
     /**
      * Prints non affected classes in the given mode. If mode is not specified,
      * one class is printed per line.
@@ -248,47 +209,5 @@ public class AffectedChecker {
                 System.out.println(className);
             }
         }
-    }
-
-    /**
-     * Find all non affected classes.
-     */
-    private static void includeAffected(Set<String> allClasses, Set<String> affectedClasses, List<File> sortedFiles) {
-        Storer storer = Config.createStorer();
-        Hasher hasher = Config.createHasher();
-
-        NameBasedCheck classCheck = Config.DEBUG_MODE_V != Config.DebugMode.NONE ?
-            new DebugNameCheck(storer, hasher, DependencyAnalyzer.CLASS_EXT) :
-            new NameBasedCheck(storer, hasher, DependencyAnalyzer.CLASS_EXT);
-        NameBasedCheck covCheck = new NameBasedCheck(storer, hasher, DependencyAnalyzer.COV_EXT);
-        MethodCheck methodCheck = new MethodCheck(storer, hasher);
-        String prevClassName = null;
-        for (File file : sortedFiles) {
-            String fileName = file.getName();
-            String dirName = file.getParent();
-            String className = null;
-            if (file.isDirectory()) {
-                continue;
-            }
-            if (fileName.endsWith(DependencyAnalyzer.COV_EXT)) {
-                className = covCheck.includeAll(fileName, dirName);
-            } else if (fileName.endsWith(DependencyAnalyzer.CLASS_EXT)) {
-                className = classCheck.includeAll(fileName, dirName);
-            } else {
-                className = methodCheck.includeAll(fileName, dirName);
-            }
-            // Reset after some time to free space.
-            if (prevClassName != null && className != null && !prevClassName.equals(className)) {
-                methodCheck.includeAffected(affectedClasses);
-                methodCheck = new MethodCheck(Config.createStorer(), hasher);
-            }
-            if (className != null) {
-                allClasses.add(className);
-                prevClassName = className;
-            }
-        }
-        classCheck.includeAffected(affectedClasses);
-        covCheck.includeAffected(affectedClasses);
-        methodCheck.includeAffected(affectedClasses);
     }
 }

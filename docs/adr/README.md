@@ -7,3 +7,4 @@ file, with status "Superseded by NNNN" (guard `adrs_are_indexed`).
 | No. | Decision | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-store-dependencies-in-sqlite.md) | Store dependencies in SQLite | Accepted |
