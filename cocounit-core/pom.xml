@@ -79,6 +79,10 @@
         <configuration>
           <archive>
             <manifestFile>META-INF/MANIFEST.MF</manifestFile>
+            <manifestEntries>
+              <Implementation-Title>Cocounit</Implementation-Title>
+              <Implementation-Version>${project.version}</Implementation-Version>
+            </manifestEntries>
             <addMavenDescriptor>false</addMavenDescriptor>
           </archive>
         </configuration>

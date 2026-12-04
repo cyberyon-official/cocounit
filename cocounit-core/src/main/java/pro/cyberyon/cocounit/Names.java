@@ -21,8 +21,9 @@ package pro.cyberyon.cocounit;
  * Shared constants.
  */
 public final class Names {
-    public static final String TOOL_NAME = "Cocounit";
-    public static final String TOOL_VERSION = "1.1.1-SNAPSHOT"; // CocounitVersion
+    /** From the manifest: null when the classes are not in the jar. */
+    public static final String TOOL_NAME = Names.class.getPackage().getImplementationTitle();
+    public static final String TOOL_VERSION = Names.class.getPackage().getImplementationVersion();
     
     // Configuration.
     public static final String COCOUNIT_ROOT_DIR_NAME = ".cocounit";
