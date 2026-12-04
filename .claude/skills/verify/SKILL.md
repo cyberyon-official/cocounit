@@ -57,7 +57,7 @@ slot's build.
   2. Copy the sample project out of the tree: `cp -r cocounit-maven-plugin-it/src/test/resources/junit5-jupiter <scratch>/qa-<s>`.
   3. First run, which runs every test and records dependencies: `<repo>/mvnw -B -ntp -f <scratch>/qa-<s>/pom.xml test`.
 - Ports per slot: none
-- Ready when: the first run logs `Cocounit: no dependencies collected yet, all tests are run.`, passes, and leaves `<scratch>/qa-<s>/.cocounit/` with one dependency file per test class.
+- Ready when: the first run logs `Cocounit: no dependencies collected yet, all tests are run.`, passes, and leaves `<scratch>/qa-<s>/.cocounit/` with the database `cocounit.db` alone.
 - Dependency probes (`<dependency>=<command>`): `jdk=java -version`, `maven=./mvnw -v`
 - Dev sign-in: none
 - Report directory: `<scratch>/qa-<s>/target/` (`cocounit-selection.txt`, `surefire-reports/`)

@@ -25,12 +25,15 @@ _Avoid_: hash value, fingerprint
 **File dependency**:
 A file a test class read while it ran, recorded as a dependency only when `tracking` lists its extension.
 
-**Dependency file**:
-The record of one test class's dependencies, in the module's `.cocounit` directory.
+**Database**:
+The record of a module's test classes and their dependencies: the SQLite file `.cocounit/cocounit.db`.
 _Avoid_: coverage file, cache
 
+**Segment**:
+One part of a dependency's path in the database: a folder, a package, a jar, or a root (the module, its project or the local Maven repository), which lets the database move.
+
 **Affected**:
-A test class with no dependency file, an empty one, or at least one dependency whose checksum changed. It runs.
+A test class with no dependency in the database, or at least one whose checksum changed. It runs.
 _Avoid_: impacted, dirty, changed
 
 **Skipped**:
@@ -44,7 +47,7 @@ A test class that failed on its last run. It runs again only when `forcefailing`
 The set of affected (and forced failing) test classes of a run.
 
 **Selection report**:
-`target/cocounit-selection.txt` and the summary log line: each test class with a dependency file and its status (`affected`, `failing`, `skipped`).
+`target/cocounit-selection.txt` and the summary log line: each test class of the database and its status (`affected`, `failing`, `skipped`).
 
 **Agent**:
 The Cocounit Java agent (the `cocounit-core` jar), attached to the Maven or test JVM, which instruments classes to record dependencies.
@@ -63,7 +66,7 @@ A setting of the Maven plugin, also settable as a Maven property. With the optio
 
 ## Relationships
 
-- A **test class** has one **dependency file**, which lists its **dependencies**, each with a **checksum**.
+- A module has one **database**, which links each **test class** to its **dependencies**, each with a **checksum**.
 - A **test class** is **affected** or **skipped**; a **failing** one can be forced into the **selection**.
 - The **agent** records **dependencies** through **instrumentation**; in **safe mode** a test class gets more dependencies, never fewer.
 - **Method-level selection** applies only inside an **affected** test class.

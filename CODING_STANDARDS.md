@@ -7,6 +7,7 @@ them (guard `standards_index_matches_guides`).
 |---|---|
 | `docs/agents/general.md` | Any code change |
 | `docs/agents/errors.md` | Errors, validation, logs |
+| `docs/agents/database.md` | Database, SQLite driver |
 | `docs/agents/toolchain.md` | Build, dependencies, caches, banned commands |
 
 A new domain (database, API, frontend…) = a new guide in `docs/agents/`,

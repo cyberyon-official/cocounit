@@ -21,6 +21,14 @@
       <scope>test</scope>
     </dependency>
 
+    <!-- Reads the database as any client does; see DatabaseIT. -->
+    <dependency>
+      <groupId>org.xerial</groupId>
+      <artifactId>sqlite-jdbc</artifactId>
+      <version>${sqlite.version}</version>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>${project.groupId}</groupId>
       <artifactId>cocounit-core</artifactId>

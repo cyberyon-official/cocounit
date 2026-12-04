@@ -32,12 +32,13 @@ import pro.cyberyon.cocounit.Names;
  */
 public abstract class AbstractMavenPluginIT extends AbstractIT {
 
-    private void executeStep(String testName, int expectedExitStatus, int expectedNumOfTests, MavenCmd.Phase[] phases, String... options) throws Exception {
+    private String executeStep(String testName, int expectedExitStatus, int expectedNumOfTests, MavenCmd.Phase[] phases, String... options) throws Exception {
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases, options);
         maven.execute();
         Assert.assertEquals(describe(maven), expectedExitStatus, maven.getExitStatus());
         int actualNumOfTests = getNumOfTests(maven.getOutput());
         Assert.assertEquals(describe(maven), expectedNumOfTests, actualNumOfTests);
+        return maven.getOutputAsString();
     }
 
     /**
@@ -59,9 +60,10 @@ public abstract class AbstractMavenPluginIT extends AbstractIT {
         return sb.toString();
     }
 
-    protected void executeCleanTestStep(String testName, int expectedExitStatus, int expectedNumOfTests, String... options) throws Exception {
+    /** Returns Maven's output. */
+    protected String executeCleanTestStep(String testName, int expectedExitStatus, int expectedNumOfTests, String... options) throws Exception {
         MavenCmd.Phase[] phases = new MavenCmd.Phase[] { MavenCmd.Phase.CLEAN, MavenCmd.Phase.TEST };
-        executeStep(testName, expectedExitStatus, expectedNumOfTests, phases, options);
+        return executeStep(testName, expectedExitStatus, expectedNumOfTests, phases, options);
     }
 
     protected void executeCleanVerifyStep(String testName, int expectedExitStatus, int expectedNumOfTests, String... options) throws Exception {

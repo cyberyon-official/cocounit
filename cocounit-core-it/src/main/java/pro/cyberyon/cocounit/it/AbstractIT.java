@@ -20,13 +20,11 @@ package pro.cyberyon.cocounit.it;
 import org.junit.Assert;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;
 
 import java.io.File;
 import java.net.URL;
-import java.util.Set;
 
 /**
  * Top of the hierarchy for some integration tests.
@@ -43,10 +41,9 @@ public abstract class AbstractIT {
 
     // DEPENDENCIES
 
-    protected boolean dependencyExists(String testName, String dependencyFileName, String dependencyName) throws Exception {
-        Storer storer = Config.createStorer();
-        Set<RegData> data = storer.load(getTestDir(testName) + System.getProperty("file.separator") + Names.COCOUNIT_ROOT_DIR_NAME, dependencyFileName);
-        for (RegData datum : data) {
+    protected boolean dependencyExists(String testName, String testClassName, String dependencyName) throws Exception {
+        Storer storer = new Storer(Config.createRootDir(getTestDir(testName)));
+        for (RegData datum : storer.load(testClassName, "")) {
             if (datum.getURLExternalForm().contains(dependencyName)) {
                 return true;
             }
