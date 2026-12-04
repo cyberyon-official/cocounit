@@ -49,6 +49,10 @@ The set of affected (and forced failing) test classes of a run.
 **Selection report**:
 `target/cocounit-selection.txt` and the summary log line: each test class of the database and its status (`affected`, `failing`, `skipped`).
 
+**Statistics**:
+What the goal `cocounit:statistics` prints: the classes that the most test classes depend on, the classes changed by the most commits, and the test classes of a commit's or branch's classes.
+_Avoid_: metrics, analytics
+
 **Agent**:
 The Cocounit Java agent (the `cocounit-core` jar), attached to the Maven or test JVM, which instruments classes to record dependencies.
 

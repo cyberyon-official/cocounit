@@ -134,6 +134,30 @@ From Java 24, Java warns that the SQLite driver uses native access.  To
 turn this warning off, add `--enable-native-access=ALL-UNNAMED` to the
 `argLine` of Surefire, and to `MAVEN_OPTS` for Maven's own JVM.
 
+### Statistics
+
+After a test run, `mvn cocounit:statistics` in the root project prints,
+for all modules:
+
+- the 10 classes that the most test classes depend on: changing them
+  reruns the most tests;
+- the 10 classes changed by the most commits of the current branch.
+
+Add `-Dcocounit.commit=<commit>` or `-Dcocounit.branch=<branch>` to also
+list the classes that a commit or a branch changed, each with the test
+classes that depend on it now.
+
+When the root POM does not declare the plugin, use its full name:
+`mvn pro.cyberyon.cocounit:cocounit-maven-plugin:statistics`.
+
+A branch is compared with the default branch, `origin/HEAD`.  If Git does
+not know it, run `git remote set-head origin --auto`, or, without a
+remote, `git symbolic-ref refs/remotes/origin/HEAD refs/heads/main`.
+
+The Git lists read the Java files committed or added under the root
+project, and a shallow clone has only part of the commits.  They list
+only classes whose declaration starts its line.
+
 ### File dependencies
 
 By default, only classes are dependencies.  To also run a test again
