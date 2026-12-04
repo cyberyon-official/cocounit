@@ -60,10 +60,9 @@ public final class Storer {
             + " SELECT id, name FROM Segment WHERE parentId IS NULL UNION ALL"
             + " SELECT Segment.id, Path.name || '/' || Segment.name"
             + " FROM Path JOIN Segment ON Segment.parentId = Path.id)"
-            + " SELECT Path.name || '/' || File.name, Checksum.value FROM Test"
+            + " SELECT Path.name || '/' || File.name, Checksum.value, Test.className FROM Test"
             + " JOIN Dependency ON Dependency.testId = Test.id JOIN Checksum ON Checksum.id = Dependency.checksumId"
-            + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId"
-            + " WHERE Test.className = ? AND Test.methodName ";
+            + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId WHERE ";
 
     private static ClassLoader sDriverLoader;
 
@@ -158,6 +157,17 @@ public final class Storer {
             turnOff(new IOException("the file is corrupted and cannot be deleted"));
         }
         return selectNames("SELECT className FROM Test WHERE methodName = '' ORDER BY className");
+    }
+
+    /**
+     * Returns the test classes of each class dependency's stored path.
+     */
+    public synchronized Map<String, Set<String>> loadTestClassesByDependency() {
+        Map<String, Set<String>> testClasses = new HashMap<String, Set<String>>();
+        for (String[] row : select(SELECT_DEPENDENCIES + "Test.methodName = '' AND File.kind = 'CLASS'")) {
+            testClasses.computeIfAbsent(row[0], path -> new HashSet<String>()).add(row[2]);
+        }
+        return testClasses;
     }
 
     /**
@@ -258,7 +268,8 @@ public final class Storer {
 
     private Set<RegData> selectDependencies(String methodCondition, String... parameters) {
         Set<RegData> regData = new HashSet<RegData>();
-        for (String[] row : select(SELECT_DEPENDENCIES + methodCondition, parameters)) {
+        String condition = "Test.className = ? AND Test.methodName " + methodCondition;
+        for (String[] row : select(SELECT_DEPENDENCIES + condition, parameters)) {
             String url = row[0];
             for (Map.Entry<String, String> root : mRoots.entrySet()) {
                 url = url.replace(root.getKey(), root.getValue());
