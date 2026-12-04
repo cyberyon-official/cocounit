@@ -25,10 +25,12 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.net.URL;
+import java.security.CodeSource;
 import java.security.ProtectionDomain;
 
 import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.instrument.CoverageMethodVisitor;
+import pro.cyberyon.cocounit.junit.JUnitNames;
 import pro.cyberyon.cocounit.util.Types;
 
 /**
@@ -64,14 +66,40 @@ public final class ReflectionMonitor {
         if (Types.isIgnorable(clz)) {
             return;
         }
-        if (Thread.currentThread() == sPausedThread) {
-            // Frame 1 is the public method of this class.
-            StackTraceElement[] stack = new Throwable().getStackTrace();
-            if (stack.length > 2 && stack[2].getClassName().startsWith(Names.ORG_JUNIT_PACKAGE_BIN + ".")) {
-                return;
-            }
+        if (Thread.currentThread() == sPausedThread && new CallStack().isJUnitInspection()) {
+            return;
         }
         CoverageMonitor.t(clz);
+    }
+
+    /** Gives the calling classes; never installed as security manager. */
+    private static final class CallStack extends SecurityManager {
+
+        private static final String INSPECTION = JUnitNames.NODE_TREE_WALKER_VM.replace('/', '.');
+
+        /** True if only JUnit and the JDK ran since the inspection started. */
+        boolean isJUnitInspection() {
+            Class<?>[] callers = getClassContext();
+            // Skip this class, recordClass and its caller.
+            for (int i = 3; i < callers.length; i++) {
+                if (callers[i].getName().equals(INSPECTION)) {
+                    return true;
+                }
+                if (callers[i].getClassLoader() != null && !isFromJUnitJar(callers[i])) {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        private static boolean isFromJUnitJar(Class<?> caller) {
+            if (!caller.getName().startsWith(Names.ORG_JUNIT_PACKAGE_BIN + ".")) {
+                return false;
+            }
+            // Types.getResource finds no file for a lambda.
+            CodeSource source = caller.getProtectionDomain().getCodeSource();
+            return source != null && source.getLocation() != null && !source.getLocation().getPath().endsWith("/");
+        }
     }
 
     public static String toString(Class<?> clz) {

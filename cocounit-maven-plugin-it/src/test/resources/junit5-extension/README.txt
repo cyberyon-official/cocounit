@@ -14,4 +14,6 @@ after either of them changes.
 
 SettingsLocks, the @ResourceLock provider of LockedTest (JUnit 5.12+),
 inspects Settings by name while JUnit inspects the test classes.  After
-Settings changes, LockedTest is selected.
+Settings changes, LockedTest is selected.  So are JUnitPackageLockedTest,
+whose provider is in a package org.junit.*, and JUnitHelperLockedTest,
+whose provider inspects Settings through a JUnit helper.
