@@ -67,6 +67,9 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
         Assert.assertEquals(4, getNumOfTests(maven("", "test")));
         git("init", "-q", "-b", "main");
         commit("application");
+        git("config", "log.showRoot", "false");
+        write("application/Shared.java", read(SHARED));
+        git("add", "application/Shared.java");
         for (int i = 0; i < 3; i++) {
             write(SHARED, read(SHARED) + "\n");
             commit(SHARED);
@@ -74,12 +77,13 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
         Path database = path("application/.cocounit/cocounit.db");
         byte[] recorded = Files.readAllBytes(database);
 
-        List<String> classes = statistics();
+        List<String> classes = statistics("-Dcocounit.commit=main~3");
 
         List<String> expected = Arrays.asList(
                 "3 p.Shared", "1 p.ATest", "1 p.BTest", "1 p.CTest", "1 p.DriverTest");
         Assert.assertEquals(expected, classes.subList(0, 5));
         Assert.assertEquals(expected, classes.subList(5, 10));
+        Assert.assertTrue(classes.toString(), classes.contains("p.CTest: p.CTest"));
         Assert.assertArrayEquals(recorded, Files.readAllBytes(database));
         Assert.assertArrayEquals(new String[] { "cocounit.db" }, database.getParent().toFile().list());
         write(SHARED, read(SHARED).replace("return 1;", "return 2;"));

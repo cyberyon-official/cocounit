@@ -76,7 +76,9 @@ public final class Config {
      */
     public static String getRootDirURI(File parentDir) {
         String pathAsString = parentDir.getAbsolutePath() + System.getProperty("file.separator") + Names.COCOUNIT_ROOT_DIR_NAME;
-        return new File(pathAsString).toURI().toString();
+        // Surefire, cmd.exe and unpackOptions misread these characters.
+        return new File(pathAsString).toURI().toString()
+                .replace("'", "%27").replace("&", "%26").replace(",", "%2C").replace("=", "%3D");
     }
 
     // AGENT
