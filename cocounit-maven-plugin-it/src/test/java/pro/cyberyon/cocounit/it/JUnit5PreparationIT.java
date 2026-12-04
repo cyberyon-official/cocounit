@@ -20,6 +20,9 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import org.junit.Test;
 
@@ -28,25 +31,64 @@ import pro.cyberyon.cocounit.it.util.CocounitPaths;
 /**
  * Dependencies used while JUnit 5 prepares a test class (before the
  * class starts) are recorded for the class.
+ * Test classes that it does not use are not.
  */
 public class JUnit5PreparationIT extends AbstractSurefireIT {
 
+    private static final String SAMPLE = "junit5-extension";
+
+    private static final String SETTINGS = "src/main/java/p/Settings.java";
+
+    private static final String TESTS = "src/test/java/p/";
+
     @Test
     public void testExtensionConstructorDependency() throws Exception {
-        String testName = "junit5-extension";
-        CocounitPaths.removeCocounitDirectories(getClass(), testName);
-        File settings = new File(getTestDir(testName), "src/main/java/p/Settings.java");
-        String original = new String(Files.readAllBytes(settings.toPath()), StandardCharsets.UTF_8);
+        // Settings is used only by the constructor of Limit.
+        checkRerun("LimitedTest,OtherTest", 2, SETTINGS, "return 5;", "return 6;", 1);
+    }
+
+    @Test
+    public void testAutoDetectedExtensionConstructorDependency() throws Exception {
+        checkRerun("LimitedTest", 1, SETTINGS, "return 5;", "return 6;", 1,
+                "-Djunit.jupiter.extensions.autodetection.enabled=true");
+    }
+
+    @Test
+    public void testChangedTestClassDoesNotRerunTheFirstOne() throws Exception {
+        checkFieldAdded("LimitedTest,OtherTest", "OtherTest", 1);
+        checkFieldAdded("LimitedTest,OtherTest", "OtherTest", 1, "-Dcocounit.methodselection=true");
+    }
+
+    @Test
+    public void testFirstClassRerunsWithTheTestClassItUses() throws Exception {
+        checkFieldAdded("CallingTest,OtherTest", "OtherTest", 2);
+        checkFieldAdded("CallingTest,LimitedTest", "LimitedTest", 2);
+    }
+
+    // INTERNAL
+
+    private void checkFieldAdded(String tests, String changed, int rerun, String... options) throws Exception {
+        String declaration = "class " + changed + " {";
+        checkRerun(tests, 2, TESTS + changed + ".java", declaration, declaration + " int added;", rerun, options);
+    }
+
+    private void checkRerun(String tests, int all, String path, String before, String after, int rerun,
+            String... moreOptions) throws Exception {
+        List<String> list = new ArrayList<String>(Arrays.asList("-Dtest=" + tests,
+                "-Dsurefire.failIfNoSpecifiedTests=false", "-Dsurefire.runOrder=alphabetical"));
+        list.addAll(Arrays.asList(moreOptions));
+        String[] options = list.toArray(new String[0]);
+        CocounitPaths.removeCocounitDirectories(getClass(), SAMPLE);
+        File file = new File(getTestDir(SAMPLE), path);
+        String original = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
         try {
-            // LimitedTest and OtherTest.
-            executeCleanTestStep(testName, 0, 2);
-            executeCleanTestStep(testName, 0, 0);
-            // Settings is used only by the constructor of Limit.
-            Files.write(settings.toPath(), original.replace("return 5;", "return 6;").getBytes(StandardCharsets.UTF_8));
-            executeCleanTestStep(testName, 0, 1);
-            executeCleanTestStep(testName, 0, 0);
+            executeCleanTestStep(SAMPLE, 0, all, options);
+            executeCleanTestStep(SAMPLE, 0, 0, options);
+            Files.write(file.toPath(), original.replace(before, after).getBytes(StandardCharsets.UTF_8));
+            executeCleanTestStep(SAMPLE, 0, rerun, options);
+            executeCleanTestStep(SAMPLE, 0, 0, options);
         } finally {
-            Files.write(settings.toPath(), original.getBytes(StandardCharsets.UTF_8));
+            Files.write(file.toPath(), original.getBytes(StandardCharsets.UTF_8));
         }
     }
 }

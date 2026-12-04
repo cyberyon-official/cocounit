@@ -44,9 +44,6 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
 
     private static final String TESTS = "application/src/test/java/p/";
 
-    /** In a shared JVM, the first test class records the others. */
-    private static final String ONE_JVM_PER_CLASS = "-DreuseForks=false";
-
     /** On Unix, Cocounit records nothing under /tmp. */
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder(new File("target"));
@@ -67,7 +64,7 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
     @Test
     public void theMostCostlyClassesComeFirst() throws Exception {
         write(TESTS + "CTest.java", read(TESTS + "ATest.java").replace("ATest", "CTest"));
-        Assert.assertEquals(4, getNumOfTests(maven("", "test", ONE_JVM_PER_CLASS)));
+        Assert.assertEquals(4, getNumOfTests(maven("", "test")));
         git("init", "-q", "-b", "main");
         commit("application");
         for (int i = 0; i < 3; i++) {
@@ -145,7 +142,7 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
                 Arrays.stream(before).anyMatch(line -> line.contains("run the tests first")));
 
         write(".git", "gitdir: none");
-        maven("", "test", ONE_JVM_PER_CLASS);
+        maven("", "test");
         String[] withoutGit = maven("", STATISTICS);
         Assert.assertEquals(Arrays.asList("2 p.Shared", "1 p.ATest", "1 p.BTest", "1 p.DriverTest"), statistics());
         Assert.assertTrue(String.join("\n", withoutGit), Arrays.stream(withoutGit)

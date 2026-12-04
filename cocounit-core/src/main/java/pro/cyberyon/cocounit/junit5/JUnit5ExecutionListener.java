@@ -19,6 +19,8 @@ package pro.cyberyon.cocounit.junit5;
 
 import java.io.InputStream;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -29,9 +31,12 @@ import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.Cocounit;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
+import pro.cyberyon.cocounit.util.Types;
 import org.junit.platform.engine.ConfigurationParameters;
 import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.engine.TestSource;
 import org.junit.platform.engine.UniqueId;
+import org.junit.platform.engine.support.descriptor.ClassSource;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
@@ -49,9 +54,11 @@ import org.junit.platform.launcher.TestPlan;
  * before starting it (e.g., Jupiter instantiates extensions declared
  * with @ExtendWith, reads static extension fields, and evaluates
  * class-level conditions), similarly to how runners are created
- * before they run in JUnit 4.  The test class is marked as
- * failing if any node inside the class failed (aborted tests, e.g.,
- * failed assumptions, are not considered failures, as for JUnit 4).
+ * before they run in JUnit 4.
+ * JUnit's inspection of the test classes is not preparation.
+ * The test class is marked as failing if any node inside the class
+ * failed (aborted tests, e.g., failed assumptions, are not considered
+ * failures, as for JUnit 4).
  *
  * Dependencies are collected per JVM, so they cannot be attributed
  * precisely to test classes that run concurrently.  When test classes
@@ -105,12 +112,15 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
     /** True if test classes may run concurrently (see class comment) */
     private boolean mIsConcurrent;
 
+    private TestPlan mTestPlan;
+
     @Override
     public synchronized void testPlanExecutionStarted(TestPlan testPlan) {
         if (!JUnit5Support.isEnabled()) {
             return;
         }
         try {
+            mTestPlan = testPlan;
             // Make sure that Cocounit is initialized before any test runs.
             Cocounit.inst();
             mRunningParentIds.clear();
@@ -135,6 +145,9 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
         String uniqueId = testIdentifier.getUniqueId();
         mRunningParentIds.put(uniqueId, testIdentifier.getParentId().orElse(null));
         try {
+            if (!testIdentifier.getParentId().isPresent() && !mIsConcurrent && !JUnit5Support.isJUnit4CoverageActive()) {
+                forgetTestClasses(testIdentifier);
+            }
             // Nodes inside a tracked class (e.g., @Nested classes) belong
             // to the class.
             ClassRun owner = findRunningClass(mRunningParentIds.get(uniqueId));
@@ -208,6 +221,22 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
     }
 
     // INTERNAL
+
+    private void forgetTestClasses(TestIdentifier engine) {
+        Set<String> urls = new HashSet<String>(Arrays.asList(CoverageMonitor.getURLs()));
+        for (TestIdentifier descendant : mTestPlan.getDescendants(engine)) {
+            TestSource source = descendant.getSource().orElse(null);
+            if (JUnit5TestClasses.getTrackedClassName(UniqueId.parse(descendant.getUniqueId()), source) != null) {
+                URL url = Types.getResource(((ClassSource) source).getJavaClass());
+                if (url != null) {
+                    urls.remove(url.toExternalForm());
+                }
+            }
+        }
+        // Only now: the loop above records classes too.
+        CoverageMonitor.clean();
+        CoverageMonitor.addURLs(toArray(urls));
+    }
 
     /**
      * Returns the tracked class being run that is the node with the
