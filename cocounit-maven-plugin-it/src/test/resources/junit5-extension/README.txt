@@ -4,8 +4,14 @@ the class starts: the Limit extension (declared with @ExtendWith on
 LimitedTest) reads Settings only in its constructor.  After Settings
 changes, LimitedTest is selected (and OtherTest is not).
 
-The file in META-INF/services registers Limit for the runs that enable
-the auto-detection of extensions.
+The file in META-INF/services registers Limit and OtherTestCaller for
+the runs that enable the auto-detection of extensions.  In such runs,
+OtherTestCaller uses OtherTest before the first class starts, so that
+class is also selected after OtherTest changes.
 
 CallingTest extends OtherTest and calls LimitedTest, so it is selected
 after either of them changes.
+
+SettingsLocks, the @ResourceLock provider of LockedTest (JUnit 5.12+),
+inspects Settings by name while JUnit inspects the test classes.  After
+Settings changes, LockedTest is selected.

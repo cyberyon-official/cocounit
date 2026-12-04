@@ -65,6 +65,17 @@ public class JUnit5PreparationIT extends AbstractSurefireIT {
         checkFieldAdded("CallingTest,LimitedTest", "LimitedTest", 2);
     }
 
+    @Test
+    public void testFirstClassRerunsWithTheTestClassAnAutoDetectedExtensionUses() throws Exception {
+        checkFieldAdded("LimitedTest,OtherTest", "OtherTest", 2,
+                "-Djunit.jupiter.extensions.autodetection.enabled=true");
+    }
+
+    @Test
+    public void testFirstClassRerunsWithTheClassItsLocksProviderInspects() throws Exception {
+        checkRerun("LockedTest", 1, SETTINGS, "return 5;", "return 6;", 1);
+    }
+
     // INTERNAL
 
     private void checkFieldAdded(String tests, String changed, int rerun, String... options) throws Exception {

@@ -182,9 +182,46 @@ public class JUnitCFT implements ClassFileTransformer {
         }
     }
 
+    /** Ignores reflection while JUnit inspects every test class. */
+    private static class HierarchicalTestExecutorClassVisitor extends ClassVisitor {
+
+        public HierarchicalTestExecutorClassVisitor(ClassVisitor cv) {
+            super(Instr.ASM_API_VERSION, cv);
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+            MethodVisitor mv = cv.visitMethod(access, name, desc, signature, exceptions);
+            return new MethodVisitor(Instr.ASM_API_VERSION, mv) {
+                @Override
+                public void visitMethodInsn(int opcode, String owner, String methodName, String methodDesc, boolean itf) {
+                    boolean isInspection = owner.equals(JUnitNames.NODE_TREE_WALKER_VM)
+                            && methodName.equals(JUnitNames.NODE_TREE_WALK_MNAME);
+                    if (isInspection) {
+                        visitReflectionMonitorInsn("pause");
+                    }
+                    super.visitMethodInsn(opcode, owner, methodName, methodDesc, itf);
+                    if (isInspection) {
+                        visitReflectionMonitorInsn("resume");
+                    }
+                }
+
+                private void visitReflectionMonitorInsn(String methodName) {
+                    super.visitMethodInsn(Opcodes.INVOKESTATIC, Instr.REFLECTION_MONITOR_CLASS_INTERNAL_NAME,
+                            methodName, "()V", false);
+                }
+            };
+        }
+    }
+
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
-        if (className.equals(JUnitNames.SUITE_TEST_DESCRIPTOR_VM)) {
+        if (className.equals(JUnitNames.HIERARCHICAL_TEST_EXECUTOR_VM)) {
+            ClassReader classReader = new ClassReader(classfileBuffer);
+            ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
+            classReader.accept(new HierarchicalTestExecutorClassVisitor(classWriter), 0);
+            return classWriter.toByteArray();
+        } else if (className.equals(JUnitNames.SUITE_TEST_DESCRIPTOR_VM)) {
             ClassReader classReader = new ClassReader(classfileBuffer);
             ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
             classReader.accept(new SuiteTestDescriptorClassVisitor(classWriter), 0);

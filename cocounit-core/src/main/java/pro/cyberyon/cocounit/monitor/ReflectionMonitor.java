@@ -27,6 +27,7 @@ import java.lang.reflect.TypeVariable;
 import java.net.URL;
 import java.security.ProtectionDomain;
 
+import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.instrument.CoverageMethodVisitor;
 import pro.cyberyon.cocounit.util.Types;
 
@@ -41,16 +42,36 @@ import pro.cyberyon.cocounit.util.Types;
  */
 public final class ReflectionMonitor {
 
+    private static volatile Thread sPausedThread;
+
+    /** Stops recording JUnit's own reflection in the current thread. */
+    public static void pause() {
+        sPausedThread = Thread.currentThread();
+    }
+
+    /** Records the reflection of every thread again. */
+    public static void resume() {
+        sPausedThread = null;
+    }
+
     /**
      * Records that the given class is covered.
-     * 
+     *
      * @param clz
      *            Covered class.
      */
     private static void recordClass(Class<?> clz) {
-        if (!Types.isIgnorable(clz)) {
-            CoverageMonitor.t(clz);
+        if (Types.isIgnorable(clz)) {
+            return;
         }
+        if (Thread.currentThread() == sPausedThread) {
+            // Frame 1 is the public method of this class.
+            StackTraceElement[] stack = new Throwable().getStackTrace();
+            if (stack.length > 2 && stack[2].getClassName().startsWith(Names.ORG_JUNIT_PACKAGE_BIN + ".")) {
+                return;
+            }
+        }
+        CoverageMonitor.t(clz);
     }
 
     public static String toString(Class<?> clz) {
