@@ -93,12 +93,18 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
         printHighest("Number of test classes that depend on a class:", numOfTestClasses);
 
         try {
-            List<String> changedFiles = git("HEAD", "log", "--format=", "--name-only", "--full-history");
+            List<String> changedFiles = git("HEAD", "log", "--format=tformat:commit", "--name-only", "--full-history");
             Map<String, Set<String>> classes = parseClasses(git(EMPTY_TREE, "diff", "-U99999"));
             Map<String, Integer> numOfCommits = new HashMap<String, Integer>();
-            for (String file : changedFiles) {
-                for (String className : classes.getOrDefault(file, Collections.<String>emptySet())) {
-                    numOfCommits.merge(className, 1, Integer::sum);
+            Set<String> commitClasses = new TreeSet<String>();
+            for (String line : changedFiles) {
+                if (line.equals("commit")) {
+                    commitClasses.clear();
+                }
+                for (String className : classes.getOrDefault(line, Collections.<String>emptySet())) {
+                    if (commitClasses.add(className)) {
+                        numOfCommits.merge(className, 1, Integer::sum);
+                    }
                 }
             }
             printHighest("Number of commits that changed a class:", numOfCommits);
@@ -203,7 +209,9 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
     /** Returns what Git prints, without indented code. */
     private List<String> git(String revision, String... options) throws IOException, InterruptedException {
         // Line ending warnings would mix with the output.
-        List<String> command = new ArrayList<String>(Arrays.asList("git", "-c", "core.safecrlf=false"));
+        // log.showRoot=false would hide the first commit's changes.
+        List<String> command = new ArrayList<String>(Arrays.asList(
+                "git", "-c", "core.safecrlf=false", "-c", "log.showRoot=true"));
         command.addAll(Arrays.asList(options));
         command.addAll(Arrays.asList("--no-renames", "--relative", "--no-prefix", "--no-ext-diff", "--no-color",
                 "--end-of-options", revision, "--", "*.java"));
