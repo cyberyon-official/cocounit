@@ -38,7 +38,7 @@ public class NioJUnitIT extends AbstractJUnitIT {
 
         int expectedNumOfTests = 1;
         javacJUnit(testName, expectedNumOfTests, "CTest.java", "C1.java", Config.DEPENDENCIES_NIO_N + "=txt");
-        Assert.assertTrue(dependencyExists(testName, "CTest.clz", "README.txt"));
+        Assert.assertTrue(dependencyExists(testName, "CTest", "README.txt"));
     }
 
     private static int getJavaMajorVersion() {

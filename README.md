@@ -43,7 +43,8 @@ to add.
 </plugin>
 ```
 
-Dependencies are stored in the `.cocounit` directory of each module.
+Dependencies are stored in the `.cocounit` directory of each module (see
+[Database](#database)).
 
 | Parameter (property) | Default | Description |
 | -------------------- | ------- | ----------- |
@@ -99,6 +100,93 @@ skipped p.BTest
 
 Test classes without collected dependencies (e.g., new ones) always
 run and are not listed.  Run Maven with `-X` to also log the list.
+
+### Database
+
+Each module has one SQLite database, `.cocounit/cocounit.db`.  It stays
+valid when the project or the local Maven repository moves, e.g. in a CI
+cache.  Any SQLite client can query it.  For example, to list the test
+classes that depend on `p.Shared`:
+
+```sql
+SELECT DISTINCT Test.className
+FROM Test
+JOIN Dependency ON Dependency.testId = Test.id
+JOIN Checksum ON Checksum.id = Dependency.checksumId
+JOIN File ON File.id = Checksum.fileId
+JOIN Segment ON Segment.id = File.segmentId
+WHERE Segment.name = 'p' AND File.name = 'Shared.class'
+ORDER BY Test.className;
+```
+
+`Segment.name` is the last part of the package.
+
+When Cocounit cannot use the database, it prints a warning and runs the
+tests whose dependencies it cannot read.  Possible causes:
+
+- another program locks the database: close that program;
+- the database is damaged: run `mvn cocounit:clean`;
+- SQLite does not support the machine, or the JVM refuses native access.
+
+Cocounit needs the `java.sql` module, which some reduced Java runtimes lack.
+
+From Java 24, Java warns that the SQLite driver uses native access.  To
+turn this warning off, add `--enable-native-access=ALL-UNNAMED` to the
+`argLine` of Surefire, and to `MAVEN_OPTS` for Maven's own JVM.
+
+### GitLab CI
+
+With the GitLab cache, a new merge request starts from the databases of
+its target branch, here `develop`.  Its first pipeline then runs only the
+tests that its changes affect, instead of all of them:
+
+```yaml
+test:
+  script:
+    - ./mvnw verify
+  cache:
+    key: cocounit-$CI_COMMIT_REF_SLUG
+    fallback_keys:
+      - cocounit-develop
+    paths:
+      - "**/.cocounit/cocounit.db"
+```
+
+- Run this job on `develop` too: it fills the cache that merge requests
+  start from.
+- Runners on several machines need a
+  [distributed cache](https://docs.gitlab.com/runner/configuration/autoscale/#distributed-runners-caching).
+- If `develop` is a protected branch, most merge requests cannot read its
+  cache until you clear "Use separate caches for protected branches" in
+  the CI/CD settings.  Every developer can then also change the cache of
+  `develop`: do it only if you trust them all.
+- If the job passes despite failing tests (`testFailureIgnore`), set
+  `forcefailing`.  Otherwise, tests that failed on `develop` can be
+  skipped in the merge request.
+
+### Statistics
+
+After a test run, `mvn cocounit:statistics` in the root project prints,
+for all modules:
+
+- the 10 classes that the most test classes depend on: changing them
+  reruns the most tests;
+- the 10 classes changed by the most commits of the current branch.
+
+Add `-Dcocounit.commit=<commit>` or `-Dcocounit.branch=<branch>` to also
+list the classes that a commit or a branch changed, each with the test
+classes that depend on it now.
+
+When the root POM does not declare the plugin, use its full name:
+`mvn pro.cyberyon.cocounit:cocounit-maven-plugin:statistics`.
+
+A branch is compared with the default branch, `origin/HEAD`.  If Git does
+not know it, run `git remote set-head origin --auto`, or, without a
+remote, `git symbolic-ref refs/remotes/origin/HEAD refs/heads/main`.
+
+The Git lists read the Java files committed or added under the root
+project, and a shallow clone has only part of the commits.  They list
+only classes whose declaration starts its line.
 
 ### File dependencies
 

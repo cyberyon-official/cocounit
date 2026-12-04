@@ -28,9 +28,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
-import pro.cyberyon.cocounit.data.PrefixTxtStorer;
 import pro.cyberyon.cocounit.data.Storer;
-import pro.cyberyon.cocounit.data.TxtStorer;
 import pro.cyberyon.cocounit.hash.FileCachingHasher;
 import pro.cyberyon.cocounit.hash.Hasher;
 import pro.cyberyon.cocounit.log.Log;
@@ -112,10 +110,6 @@ public final class Config {
     protected static final String SINGLE_NAME_N = "single.name";
 
     // DEPENDENCIES
-
-    @Opt(desc = "Dependency formatter.")
-    private static String DEPENDENCIES_FORMAT_V = Storer.Mode.TXT.toString();
-    protected static final String DEPENDENCIES_FORMAT_N = "dependencies.format";
 
     @Opt(desc = "Collect dependencies on JUnit, Maven, and Hamcrest.")
     public static boolean DEPENDENCIES_INCLUDE_WELLKNOWN_V = false;
@@ -284,7 +278,6 @@ public final class Config {
         MODE_V = AgentMode.fromString(getString(props, MODE_N, MODE_V.toString()));
         SINGLE_NAME_V = getString(props, SINGLE_NAME_N, SINGLE_NAME_V);
         // Options that decide checksums never carry over between Maven modules.
-        DEPENDENCIES_FORMAT_V = getString(props, DEPENDENCIES_FORMAT_N, Storer.Mode.TXT.toString());
         HASH_ALGORITHM_V = Hasher.Algorithm.fromString(props.getProperty(HASH_ALGORITHM_N));
         HASH_WITHOUT_DEBUGINFO_V = getBoolean(props, HASH_WITHOUT_DEBUGINFO_N, true);
         X_SAVE_HASHER_CACHE_V = getBoolean(props, X_SAVE_HASHER_CACHE_N, false);
@@ -470,15 +463,7 @@ public final class Config {
     // FACTORIES
 
     public static Storer createStorer() {
-        Storer.Mode mode = Storer.Mode.fromString(DEPENDENCIES_FORMAT_V);
-        if (mode == Storer.Mode.TXT) {
-            return new TxtStorer();
-        } else if (mode == Storer.Mode.PREFIX_TXT) {
-            return new PrefixTxtStorer();
-        } else {
-            Log.e("Storer must have default value.");
-            throw new RuntimeException();
-        }
+        return new Storer(new File(ROOT_DIR_V));
     }
 
     public static Hasher createHasher() {
@@ -487,8 +472,8 @@ public final class Config {
                 Config.HASH_ALGORITHM_V, Config.HASH_WITHOUT_DEBUGINFO_V);
     }
 
-    public static DependencyAnalyzer createDepenencyAnalyzer() {
-        return new DependencyAnalyzer(createHasher(), createStorer());
+    public static DependencyAnalyzer createDepenencyAnalyzer(Storer storer) {
+        return new DependencyAnalyzer(createHasher(), storer);
     }
 
     // MAIN

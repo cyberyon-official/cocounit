@@ -7,7 +7,7 @@ Users: Java developers and CI pipelines building with Maven (Surefire or
 Failsafe) and JUnit 3 to 6, who want shorter test runs without losing
 the tests that a change can break.
 
-- **Never skip a test that a change may affect.** A wrong skip hides a regression; running too many tests only costs time. When in doubt (a class that cannot be instrumented, concurrent test classes, a missing dependency file), Cocounit runs more.
+- **Never skip a test that a change may affect.** A wrong skip hides a regression; running too many tests only costs time. When in doubt (a class that cannot be instrumented, concurrent test classes, a missing or unreadable database), Cocounit runs more.
 - **Selection is per test class by default.** Method-level selection stays opt-in and experimental, and falls back to whole classes whenever it cannot be precise.
 - **Adding the plugin is the only setup.** `mvn test` and `mvn verify` work as before: the first run executes all tests, the next ones the selection. Cocounit adjusts Surefire itself (for example `useSystemClassLoader`) and says so in a warning.
 - **Every selection is visible.** Each run logs a summary and writes the selection report, so a user can see why a test did or did not run.

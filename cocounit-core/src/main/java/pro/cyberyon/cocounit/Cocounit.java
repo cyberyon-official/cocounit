@@ -17,14 +17,13 @@
 
 package pro.cyberyon.cocounit;
 
-import java.io.File;
-import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.lang.instrument.UnmodifiableClassException;
 import java.util.concurrent.locks.ReentrantLock;
 
 import pro.cyberyon.cocounit.agent.CocounitAgent;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
+import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.dynamic.DynamicCocounit;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
@@ -47,6 +46,9 @@ public final class Cocounit {
 
     /** Regression data analyzer */
     private DependencyAnalyzer mDependencyAnalyzer;
+
+    /** Database of the module */
+    private Storer mStorer;
     
     /** Flag to indicate if Tool (this factory) is enabled */
     private final boolean mIsEnabled;
@@ -109,7 +111,7 @@ public final class Cocounit {
     public boolean isClassAffected(String className) {
         Log.d("Checking if class affected:", className);
         // Check if failing tests should be run or all tests are forced.
-        if ((wasFailing(className) && mIsForcefailing) || mIsForceall) {
+        if ((mIsForcefailing && wasFailing(className)) || mIsForceall) {
             return true;
         }
         return mIsEnabled ? mDependencyAnalyzer.isClassAffected(className) : true;
@@ -144,7 +146,7 @@ public final class Cocounit {
      * dependencies are not cleaned after they are saved.
      */
     public void endClassCoverageKeepingCollected(String className, boolean isFailOrError) {
-        recordOutcome(className, isFailOrError);
+        mStorer.saveOutcome(className, isFailOrError);
         Log.d("End measuring coverage (keeping collected): " + className);
         if (mIsEnabled) {
             mDependencyAnalyzer.endClassCoverage(className, false);
@@ -159,7 +161,7 @@ public final class Cocounit {
      * class failed last time it was run).
      */
     public boolean isTestAffected(String className, String testName) {
-        if ((wasFailing(className) && mIsForcefailing) || mIsForceall) {
+        if ((mIsForcefailing && wasFailing(className)) || mIsForceall) {
             return true;
         }
         return mIsEnabled ? mDependencyAnalyzer.isTestAffected(className, testName) : true;
@@ -198,36 +200,15 @@ public final class Cocounit {
     }
 
     private boolean wasFailing(String className) {
-        File testResultsDir = new File(Config.ROOT_DIR_V, Names.TEST_RESULTS_DIR_NAME);
-        File outcomeFile = new File(testResultsDir, className);
-        return outcomeFile.exists();
+        return mStorer.loadFailingClasses().contains(className);
     }
     
     /**
      * Saves info about the results of running the given test class.
      */
     public void endClassCoverage(String className, boolean isFailOrError) {
-        recordOutcome(className, isFailOrError);
+        mStorer.saveOutcome(className, isFailOrError);
         endClassCoverage(className);
-    }
-
-    /**
-     * Records if the given test class failed (to support force.failing).
-     */
-    private void recordOutcome(String className, boolean isFailOrError) {
-        File testResultsDir = new File(Config.ROOT_DIR_V, Names.TEST_RESULTS_DIR_NAME);
-        File outcomeFile = new File(testResultsDir, className);
-        if (isFailOrError) {
-            // TODO: long names.
-            testResultsDir.mkdirs();
-            try {
-                outcomeFile.createNewFile();
-            } catch (IOException e) {
-                Log.e("Unable to create file for a failing test: " + className, e);
-            }
-        } else {
-            outcomeFile.delete();
-        }
     }
 
     // INTERNAL
@@ -245,7 +226,8 @@ public final class Cocounit {
         // Load configuration.
         Config.loadConfig();
         // Initialize storer, hashes, and analyzer.
-        mDependencyAnalyzer = Config.createDepenencyAnalyzer();
+        mStorer = Config.createStorer();
+        mDependencyAnalyzer = Config.createDepenencyAnalyzer(mStorer);
 
         // Establish if Tool is enabled.
         boolean isEnabled = establishIfEnabled();

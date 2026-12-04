@@ -226,7 +226,7 @@ public class Hasher {
             if (bytes == null) return ERR_HASH;
             hash = Long.toString(cksum.getValue());
         }
-        // Dependency files recorded with other extensions become stale.
+        // Dependencies recorded with other extensions become stale.
         hash = Config.DEPENDENCIES_NIO_V + hash;
         path2Hash.put(externalForm, hash);
         return hash;

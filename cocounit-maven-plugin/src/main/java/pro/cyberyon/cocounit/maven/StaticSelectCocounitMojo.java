@@ -204,7 +204,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
 
             // Do not exclude recently failing tests if appropriate
             // argument is provided.
-            if (getForcefailing()) {
+            if (getForcefailing() && !nonAffectedClasses.isEmpty()) {
                 List<String> recentlyFailingClasses = AffectedChecker.findRecentlyFailingClasses(basedir, options);
                 for (String failing : recentlyFailingClasses) {
                     if (nonAffectedClasses.remove(failing)) {

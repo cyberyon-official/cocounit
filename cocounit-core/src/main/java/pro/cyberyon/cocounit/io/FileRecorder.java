@@ -22,6 +22,7 @@ import java.io.FileDescriptor;
 import java.net.InetAddress;
 import java.security.Permission;
 
+import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
 
@@ -64,7 +65,7 @@ public class FileRecorder extends SecurityManager {
     private void recordFile(String file) {
         String aFile = isAbsolutePath(file) ? file : mCwd + "/" + file;
         if (isRelevant(aFile)) {
-            if (!isOnStack(3, MY_NAME)) {
+            if (!isOnStack(3, MY_NAME) && !isOnStack(0, Storer.class.getName())) {
                 CoverageMonitor.addFileURL(new File(aFile));
             }
         }

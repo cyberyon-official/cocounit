@@ -1,0 +1,210 @@
+/*
+ * Copyright 2026-present Cyberyon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package pro.cyberyon.cocounit.it;
+
+import java.io.File;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import org.junit.Assert;
+import org.junit.Test;
+
+import pro.cyberyon.cocounit.it.util.CocounitPaths;
+
+public class DatabaseIT extends AbstractSurefireIT {
+
+    private static final String DATABASE = "database";
+
+    private static final boolean JAVA_24_OR_LATER = !System.getProperty("java.specification.version").startsWith("1.")
+            && Integer.parseInt(System.getProperty("java.specification.version")) >= 24;
+
+    @Test
+    public void aClientFindsTheTestClassesOfAClass() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
+        File project = getTestDir(DATABASE);
+        executeCleanTestStep(DATABASE, 0, 3);
+
+        String readme = new String(Files.readAllBytes(Paths.get("../README.md")), StandardCharsets.UTF_8);
+        String sql = readme.split("```sql")[1].split("```")[0];
+
+        File database = new File(project, "application/.cocounit/cocounit.db");
+        Assert.assertEquals(Arrays.asList("p.ATest", "p.BTest"), query(database, sql));
+    }
+
+    @Test
+    public void onlyTheDatabaseIsLeftAfterClean() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), "junit5-failing");
+        File dotCocounit = new File(getTestDir("junit5-failing"), ".cocounit");
+        Files.createDirectories(dotCocounit.toPath());
+        Files.write(new File(dotCocounit, "p.OldTest.clz").toPath(), "old".getBytes(StandardCharsets.UTF_8));
+
+        executeCleanStep("junit5-failing", "cocounit:clean");
+        executeCleanTestStep("junit5-failing", 1, 4, "-Dcocounit.forcefailing=true");
+
+        Assert.assertEquals(Arrays.asList("cocounit.db"), Arrays.asList(dotCocounit.list()));
+    }
+
+    @Test
+    public void theOtherTestClassStillRuns() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
+        File project = getTestDir(DATABASE);
+        File shared = new File(project, "library/src/main/java/p/Shared.java");
+        String original = new String(Files.readAllBytes(shared.toPath()), StandardCharsets.UTF_8);
+        // The module "library" has no test class.
+        String allowNoTests = "-Dsurefire.failIfNoSpecifiedTests=false";
+        try {
+            executeCleanTestStep(DATABASE, 0, 3);
+
+            Files.write(shared.toPath(), original.replace("return 1;", "return 2;").getBytes(StandardCharsets.UTF_8));
+            executeCleanTestStep(DATABASE, 0, 1, "-Dtest=ATest", allowNoTests);
+            executeCleanTestStep(DATABASE, 0, 1);
+
+            Files.write(shared.toPath(), original.replace("return 1;", "return 3;").getBytes(StandardCharsets.UTF_8));
+            executeCleanTestStep(DATABASE, 0, 1, "-Dtest=ATest", allowNoTests);
+            executeCleanTestStep(DATABASE, 0, 1, "-Dtest=ATest,BTest", allowNoTests);
+        } finally {
+            Files.write(shared.toPath(), original.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    public void severalTestJvmsAndTheProjectsOwnDriver() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
+        File project = getTestDir(DATABASE);
+        File database = new File(project, "application/.cocounit/cocounit.db");
+        String ownFiles = "SELECT name FROM File WHERE name = 'cocounit.db' OR name LIKE 'cocounit-core%'"
+                + " UNION ALL SELECT name FROM Segment WHERE name = 'cocounit.db' OR name LIKE 'cocounit-core%'";
+
+        executeCleanTestStep(DATABASE, 0, 3, "-DforkCount=3", "-DreuseForks=false");
+        Assert.assertEquals(new ArrayList<String>(), query(database, ownFiles));
+        executeCleanTestStep(DATABASE, 0, 0, "-DforkCount=3", "-DreuseForks=false");
+        if (!JAVA_24_OR_LATER) {
+            executeCleanTestStep(DATABASE, 0, 3, "-Dcocounit.tracking=db,jar", "-Dcocounit.forceall=true");
+            Assert.assertEquals(new ArrayList<String>(), query(database, ownFiles));
+        }
+    }
+
+    @Test
+    public void aMovedProjectRunsNoTest() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
+        File project = getTestDir(DATABASE);
+        File deeper = new File(new File(project.getParentFile(), "deeper"), project.getName());
+        executeCleanTestStep(DATABASE, 0, 3);
+
+        Files.createDirectories(deeper.getParentFile().toPath());
+        Files.move(project.toPath(), deeper.toPath());
+        try {
+            executeCleanTestStep("deeper/" + DATABASE, 0, 0);
+            File database = new File(deeper, "application/.cocounit/cocounit.db");
+            Assert.assertEquals(new ArrayList<String>(), query(database,
+                    "SELECT name FROM Segment WHERE kind = 'ROOT' AND name IN ('file:', 'jar:file:')"));
+        } finally {
+            Files.move(deeper.toPath(), project.toPath());
+            Files.delete(deeper.getParentFile().toPath());
+        }
+    }
+
+    @Test
+    public void theTestOutputShowsNoNewWarning() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), "junit5-jupiter");
+        List<String> options = new ArrayList<String>(Arrays.asList("-Dcocounit.methodselection=true",
+                "-Dcocounit.forcefailing=true", "-Dcocounit.xargs=dependencies.format=PREFIX_TXT"));
+        if (JAVA_24_OR_LATER) {
+            options.add("-DargLine=--enable-native-access=ALL-UNNAMED");
+        }
+        String[] array = options.toArray(new String[0]);
+
+        String first = executeCleanTestStep("junit5-jupiter", 0, 5, array);
+        String second = executeCleanTestStep("junit5-jupiter", 0, 0, array);
+
+        Assert.assertFalse(first, first.contains("WARNING: Cocounit"));
+        Assert.assertFalse(second, second.contains("WARNING: Cocounit"));
+        String testOutput = first.substring(first.indexOf("T E S T S"));
+        Assert.assertFalse(testOutput, testOutput.contains("WARN"));
+        Assert.assertFalse(testOutput, testOutput.contains("sqlite"));
+    }
+
+    @Test
+    public void anUnreadableDatabaseRunsAllTests() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), "junit5-jupiter");
+        File project = getTestDir("junit5-jupiter");
+        File database = new File(project, ".cocounit/cocounit.db");
+        executeCleanTestStep("junit5-jupiter", 0, 5);
+
+        try (RandomAccessFile file = new RandomAccessFile(database, "rw")) {
+            byte[] garbage = new byte[8192];
+            Arrays.fill(garbage, (byte) 0x5A);
+            file.seek(Math.max(0, file.length() / 2 - 4096));
+            file.write(garbage);
+        }
+        executeCleanTestStep("junit5-jupiter", 0, 5);
+
+        try (RandomAccessFile file = new RandomAccessFile(database, "rw")) {
+            file.setLength(file.length() / 2);
+        }
+        executeCleanTestStep("junit5-jupiter", 0, 5);
+
+        try (RandomAccessFile file = new RandomAccessFile(database, "rw")) {
+            file.setLength(0);
+        }
+        executeCleanTestStep("junit5-jupiter", 0, 5);
+
+        String locked;
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+                Statement statement = connection.createStatement()) {
+            statement.execute("BEGIN EXCLUSIVE");
+            locked = executeCleanTestStep("junit5-jupiter", 0, 5, "-Dcocounit.forcefailing=true");
+        }
+        Assert.assertTrue(locked, locked.contains("WARNING: Cocounit"));
+        String beforeTests = locked.substring(0, locked.indexOf("T E S T S"));
+        Assert.assertEquals(beforeTests, 2, beforeTests.split("WARNING: Cocounit", -1).length);
+
+        String unsupported = executeCleanTestStep("junit5-jupiter", 0, 5, "-Dorg.sqlite.osinfo.architecture=none");
+        Assert.assertTrue(unsupported, unsupported.contains("WARNING: Cocounit"));
+
+        if (JAVA_24_OR_LATER) {
+            executeCleanStep("junit5-jupiter", "cocounit:clean");
+            String firstRefused = executeCleanTestStep("junit5-jupiter", 0, 5, "-DargLine=--illegal-native-access=deny");
+            Assert.assertTrue(firstRefused, firstRefused.contains("WARNING: Cocounit"));
+            String secondRefused = executeCleanTestStep("junit5-jupiter", 0, 5, "-DargLine=--illegal-native-access=deny");
+            Assert.assertTrue(secondRefused, secondRefused.contains("WARNING: Cocounit"));
+        }
+    }
+
+    // INTERNAL
+
+    /** Returns the first column of a query's rows. */
+    private static List<String> query(File database, String sql) throws Exception {
+        List<String> values = new ArrayList<String>();
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+                Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(sql)) {
+            while (result.next()) {
+                values.add(result.getString(1));
+            }
+        }
+        return values;
+    }
+}
