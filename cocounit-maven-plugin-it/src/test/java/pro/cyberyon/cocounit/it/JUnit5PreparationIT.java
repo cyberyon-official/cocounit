@@ -76,6 +76,16 @@ public class JUnit5PreparationIT extends AbstractSurefireIT {
         checkRerun("LockedTest", 1, SETTINGS, "return 5;", "return 6;", 1);
     }
 
+    @Test
+    public void testLocksProviderInAJUnitPackageIsNotTakenForJUnit() throws Exception {
+        checkRerun("JUnitPackageLockedTest", 1, SETTINGS, "return 5;", "return 6;", 1);
+    }
+
+    @Test
+    public void testFirstClassRerunsWithTheClassItsLocksProviderInspectsThroughJUnit() throws Exception {
+        checkRerun("JUnitHelperLockedTest", 1, SETTINGS, "return 5;", "return 6;", 1);
+    }
+
     // INTERNAL
 
     private void checkFieldAdded(String tests, String changed, int rerun, String... options) throws Exception {
