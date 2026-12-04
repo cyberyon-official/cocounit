@@ -40,6 +40,11 @@ public final class JUnitNames {
     public static final String JUNIT5_SUPPORT_VM = "pro/cyberyon/cocounit/junit5/JUnit5Support";
     public static final String BEFORE_DISCOVERY_REQUEST_BUILT_MNAME = "beforeDiscoveryRequestBuilt";
 
+    /** Inspects the test classes, then runs them (1.3+) */
+    public static final String HIERARCHICAL_TEST_EXECUTOR_VM = "org/junit/platform/engine/support/hierarchical/HierarchicalTestExecutor";
+    public static final String NODE_TREE_WALKER_VM = "org/junit/platform/engine/support/hierarchical/NodeTreeWalker";
+    public static final String NODE_TREE_WALK_MNAME = "walk";
+
     /** Test descriptor of a @Suite (JUnit Platform Suite engine) */
     public static final String SUITE_TEST_DESCRIPTOR_VM = "org/junit/platform/suite/engine/SuiteTestDescriptor";
     /** Field of SuiteTestDescriptor: fail if the suite has no tests (1.9+) */
