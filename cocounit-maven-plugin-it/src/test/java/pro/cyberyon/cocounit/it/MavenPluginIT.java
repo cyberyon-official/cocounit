@@ -20,7 +20,6 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.List;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -81,16 +80,10 @@ public class MavenPluginIT extends AbstractSurefireIT {
         executeCleanTestStep(testName, 0, 7);
         executeCleanTestStep(testName, 0, 0);
         // The agent also skips tests: only the report proves selection.
-        assertSkipped("child1", "p.CTest");
-        assertSkipped("child2", "p.ATest");
+        assertSkipped(new File(getTestDir(testName), "child1"), "p.CTest");
+        assertSkipped(new File(getTestDir(testName), "child2"), "p.ATest");
         // selection.excludes no longer exists and is ignored.
         executeCleanTestStep(testName, 0, 7, "-Dcocounit.xargs=x.enabled=false,selection.excludes=p");
-    }
-
-    private void assertSkipped(String module, String testClass) throws Exception {
-        File report = new File(getTestDir("childrenpom"), module + "/target/cocounit-selection.txt");
-        List<String> lines = Files.readAllLines(report.toPath(), StandardCharsets.UTF_8);
-        Assert.assertTrue(report + ": " + lines, lines.contains("skipped " + testClass));
     }
 
     @Test

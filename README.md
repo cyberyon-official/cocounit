@@ -264,6 +264,10 @@ running.
   test is skipped, but fewer tests are skipped.  To run test classes
   in parallel with precise selection, fork JVMs instead (Surefire
   `forkCount`).
+* A test class also depends on the code that computed the static values
+  it uses, even when an earlier test class ran that code.  Test classes
+  that write the same static field (e.g., in `@BeforeEach`) also depend
+  on what the earlier ones used, so fewer tests are skipped.
 * Test classes have to be loaded by the system class loader, so
   Cocounit sets Surefire `useSystemClassLoader` to `true` (with a
   warning) if it is `false`.  Projects with a `module-info.java` (run
