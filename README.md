@@ -130,8 +130,8 @@ tests whose dependencies it cannot read.  Possible causes:
 
 Cocounit needs the `java.sql` module, which some reduced Java runtimes lack.
 
-From Java 24, Java warns that the SQLite driver uses native access.  To
-turn this warning off, add `--enable-native-access=ALL-UNNAMED` to the
+From Java 24, Java warns that Cocounit uses native access.  To turn
+this warning off, add `--enable-native-access=ALL-UNNAMED` to the
 `argLine` of Surefire, and to `MAVEN_OPTS` for Maven's own JVM.
 
 ### GitLab CI
