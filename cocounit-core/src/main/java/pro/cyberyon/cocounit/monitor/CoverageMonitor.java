@@ -384,8 +384,9 @@ public final class CoverageMonitor {
 
     /** Write of an {@link java.lang.instrument.Instrumentation} to a static field. */
     public static void writtenInstrumentation(Object instrumentation, Class<?> clz) {
-        // No test computes the JVM's own object, which agents keep.
-        if (instrumentation == null || !instrumentation.getClass().getName().equals(JVM_INSTRUMENTATION_NAME)) {
+        // The JVM's attach thread hands this object to agents.
+        if (instrumentation == null || !instrumentation.getClass().getName().equals(JVM_INSTRUMENTATION_NAME)
+                || !Thread.currentThread().getName().equals("Attach Listener")) {
             writtenHierarchy(clz);
         }
     }
