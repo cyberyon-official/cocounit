@@ -19,6 +19,7 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -114,6 +115,21 @@ public class StorerIT {
 
         Assert.assertFalse(analyzer.isTestAffected("p.BTest", ""));
         Assert.assertTrue(new DependencyAnalyzer(Config.createHasher(), storer).isTestAffected("p.BTest", ""));
+    }
+
+    @Test
+    public void onlyAChangedOutcomeIsWritten() throws Exception {
+        File rootDir = Config.createRootDir(folder.getRoot());
+        Storer storer = new Storer(rootDir);
+
+        storer.saveOutcome("p.ATest", false);
+        Assert.assertFalse(new File(rootDir, "cocounit.db").exists());
+
+        storer.saveOutcome("p.ATest", true);
+        Assert.assertEquals(Arrays.asList("p.ATest"), storer.loadFailingClasses());
+
+        storer.saveOutcome("p.ATest", false);
+        Assert.assertEquals(new ArrayList<String>(), storer.loadFailingClasses());
     }
 
     private Set<RegData> createDependencies(int count) throws Exception {
