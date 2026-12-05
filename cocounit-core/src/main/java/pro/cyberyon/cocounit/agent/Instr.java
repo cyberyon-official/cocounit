@@ -48,6 +48,7 @@ public final class Instr {
     public static final String STRING_V_DESC = "(Ljava/lang/String;)V";
     public static final String OBJECT_V_DESC = "(Ljava/lang/Object;)V";
     public static final String OBJECT_I_V_DESC = "(Ljava/lang/Object;I)V";
+    public static final String OBJECT_CLASS_V_DESC = "(Ljava/lang/Object;Ljava/lang/Class;)V";
     public static final String OBJECT_THREAD_V_DESC = "(Ljava/lang/Object;Ljava/lang/Thread;)V";
     public static final String AZ_I_CLASS_V_DESC = "([ZILjava/lang/Class;)V";
     public static final String AZ_I_OBJECT_V_DESC = "([ZILjava/lang/Object;)V";
@@ -76,6 +77,7 @@ public final class Instr {
     public static final String COVERAGE_MONITOR_STOP_MNAME = "stopComputing";
     public static final String COVERAGE_MONITOR_WRITTEN_MNAME = "written";
     public static final String COVERAGE_MONITOR_WRITTEN_HIERARCHY_MNAME = "writtenHierarchy";
+    public static final String COVERAGE_MONITOR_WRITTEN_INSTRUMENTATION_MNAME = "writtenInstrumentation";
 
     /** Loader monitor method name */
     public static final String LOADER_MONITOR_MNAME = "loadClass";

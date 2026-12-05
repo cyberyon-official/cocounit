@@ -175,7 +175,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     @Override
     public void visitFieldInsn(int opcode, String owner, String name, String desc) {
         if (opcode == Opcodes.PUTSTATIC) {
-            insertWrittenInvocation(owner, name);
+            insertWrittenInvocation(owner, name, desc);
         } else if (opcode == Opcodes.GETSTATIC) {
             String className = Types.descToInternalName(desc);
             // Collect declaring class.
@@ -264,7 +264,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
                 Instr.COVERAGE_MONITOR_STOP_MNAME, Instr.I_V_DESC, false);
     }
 
-    private void insertWrittenInvocation(String owner, String name) {
+    private void insertWrittenInvocation(String owner, String name, String desc) {
         boolean isDeclared = isDeclaredField(owner, name);
         if (isDeclared) {
             // The compiler and JaCoCo write synthetic fields.
@@ -274,6 +274,13 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             if ((mAccess & Opcodes.ACC_STATIC) != 0 && mMethodDesc.startsWith("()")) {
                 mComputingMethods.add(mMethodName + mMethodDesc);
             }
+        }
+        if (desc.equals("Ljava/lang/instrument/Instrumentation;")) {
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitLdcInsn(Type.getObjectType(owner));
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                    Instr.COVERAGE_MONITOR_WRITTEN_INSTRUMENTATION_MNAME, Instr.OBJECT_CLASS_V_DESC, false);
+            return;
         }
         mv.visitLdcInsn(Type.getObjectType(owner));
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,

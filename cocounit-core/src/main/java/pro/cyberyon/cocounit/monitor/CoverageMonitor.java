@@ -49,6 +49,9 @@ public final class CoverageMonitor {
     /** Class name for ClassLoader */
     private static final String CLASS_LOADER_NAME = ClassLoader.class.getName();
 
+    /** Class name of the instrumentation that the JVM gives to agents */
+    private static final String JVM_INSTRUMENTATION_NAME = "sun.instrument.InstrumentationImpl";
+
     /** Collected classes */
     private static final Set<Class<?>> sClasses = new HashSet<Class<?>>();
 
@@ -376,6 +379,14 @@ public final class CoverageMonitor {
     public static void writtenHierarchy(Class<?> clz) {
         for (Class<?> c = clz; c != null && !Types.isIgnorable(c); c = c.getSuperclass()) {
             written(c);
+        }
+    }
+
+    /** Write of an {@link java.lang.instrument.Instrumentation} to a static field. */
+    public static void writtenInstrumentation(Object instrumentation, Class<?> clz) {
+        // No test computes the JVM's own object, which agents keep.
+        if (instrumentation == null || !instrumentation.getClass().getName().equals(JVM_INSTRUMENTATION_NAME)) {
+            writtenHierarchy(clz);
         }
     }
 
