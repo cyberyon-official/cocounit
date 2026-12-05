@@ -181,7 +181,8 @@ public final class Storer {
      * Saves whether the last run of a test class failed.
      */
     public synchronized void saveOutcome(String className, boolean isFailing) {
-        if (mIsOff) {
+        // `save` records a class that passes.
+        if (mIsOff || !isFailing && !loadFailingClasses().contains(className)) {
             return;
         }
         try (Connection connection = open(); Statement statement = connection.createStatement()) {

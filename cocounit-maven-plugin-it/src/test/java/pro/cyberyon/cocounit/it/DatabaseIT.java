@@ -25,13 +25,18 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import org.junit.Assert;
 import org.junit.Test;
 
+import pro.cyberyon.cocounit.data.RegData;
+import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 public class DatabaseIT extends AbstractSurefireIT {
@@ -191,6 +196,57 @@ public class DatabaseIT extends AbstractSurefireIT {
             Assert.assertTrue(firstRefused, firstRefused.contains("WARNING: Cocounit"));
             String secondRefused = executeCleanTestStep("junit5-jupiter", 0, 5, "-DargLine=--illegal-native-access=deny");
             Assert.assertTrue(secondRefused, secondRefused.contains("WARNING: Cocounit"));
+        }
+    }
+
+    @Test
+    public void aKilledTestJvmLosesNoDependency() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
+        File project = getTestDir(DATABASE);
+        File dotCocounit = new File(project, "application/.cocounit");
+        File shared = new File(project, "library/src/main/java/p/Shared.java");
+        String original = new String(Files.readAllBytes(shared.toPath()), StandardCharsets.UTF_8);
+        executeCleanTestStep(DATABASE, 0, 3, "-DforkCount=3", "-DreuseForks=false");
+
+        Process writer = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-cp",
+                System.getProperty("java.class.path"), DatabaseWriter.class.getName(), dotCocounit.getPath())
+                .inheritIO().start();
+        Assert.assertEquals(DatabaseWriter.KILLED, writer.waitFor());
+        Assert.assertTrue(new File(dotCocounit, "cocounit.db-journal").exists());
+
+        try {
+            Files.write(shared.toPath(), original.replace("return 1;", "return 2;").getBytes(StandardCharsets.UTF_8));
+            String output = executeCleanTestStep(DATABASE, 0, 2);
+            Assert.assertFalse(output, output.contains("WARNING: Cocounit"));
+            Assert.assertEquals(Arrays.asList("cocounit.db"), Arrays.asList(dotCocounit.list()));
+        } finally {
+            Files.write(shared.toPath(), original.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** A JVM killed while it saves the dependencies of DriverTest. */
+    public static class DatabaseWriter {
+
+        private static final int KILLED = 42;
+
+        public static void main(String[] args) {
+            final int count = 30000;
+            new Storer(new File(args[0])).save("p.DriverTest", "", new AbstractSet<RegData>() {
+                @Override
+                public Iterator<RegData> iterator() {
+                    return IntStream.rangeClosed(1, count).mapToObj(i -> {
+                        if (i == count) {
+                            Runtime.getRuntime().halt(KILLED);
+                        }
+                        return new RegData("file:/p/Dependency" + i + ".class", "1");
+                    }).iterator();
+                }
+
+                @Override
+                public int size() {
+                    return count;
+                }
+            });
         }
     }
 
