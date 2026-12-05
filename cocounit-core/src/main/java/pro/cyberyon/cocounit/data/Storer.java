@@ -19,11 +19,16 @@ package pro.cyberyon.cocounit.data;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.PreparedStatement;
@@ -351,10 +356,57 @@ public final class Storer {
 
     private static synchronized ClassLoader getDriverLoader() throws MalformedURLException {
         if (sDriverLoader == null) {
-            URL directory = new URL(Types.getResource(Storer.class), "../sqlite/");
-            sDriverLoader = new URLClassLoader(new URL[] { directory }, Driver.class.getClassLoader());
+            URL storer = Types.getResource(Storer.class);
+            URL[] directories = { new URL(storer, "../sqlite/"), new URL(storer, "../../../../") };
+            sDriverLoader = new URLClassLoader(directories, Driver.class.getClassLoader());
+            try {
+                loadLibrary(storer.toExternalForm());
+            } catch (Exception | LinkageError ex) {
+                // The driver extracts a temporary library instead.
+            }
         }
         return sDriverLoader;
+    }
+
+    /** Creates the kept copy of the native library if needed. */
+    private static void loadLibrary(String storer) throws Exception {
+        int repositoryEnd = storer.lastIndexOf(CORE_REPOSITORY_PATH);
+        if (repositoryEnd == -1) {
+            return;
+        }
+        String directory = storer.substring("jar:".length(), repositoryEnd + CORE_REPOSITORY_PATH.length());
+        Class<?> driver = Class.forName("org.sqlite.SQLiteJDBCLoader", true, sDriverLoader);
+        Class<?> names = Class.forName("org.sqlite.util.LibraryLoaderUtil", true, sDriverLoader);
+        String resource = names.getMethod("getNativeLibResourcePath").invoke(null) + "/"
+                + names.getMethod("getNativeLibName").invoke(null);
+        File library = new File(new File(new URI(directory)),
+                (driver.getMethod("getVersion").invoke(null) + resource).replace('/', '-'));
+        if (!library.exists()) {
+            File partial = File.createTempFile("sqlite", null, library.getParentFile());
+            try (InputStream input = driver.getResourceAsStream(resource)) {
+                Files.copy(input, partial.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                // On Windows, fails if another JVM was faster.
+                partial.renameTo(library);
+            } finally {
+                partial.delete();
+            }
+        }
+        // On Linux, the JVM warns before loading a non-ELF path.
+        if (!library.isFile()) {
+            return;
+        }
+        Field extracted = driver.getDeclaredField("extracted");
+        extracted.setAccessible(true);
+        Class.forName(LibraryLoader.class.getName(), true, sDriverLoader).getMethod("load", String.class)
+                .invoke(null, library.getPath());
+        extracted.set(null, true);
+    }
+
+    /** The JVM ties a native library to its caller's loader. */
+    public static final class LibraryLoader {
+        public static void load(String path) {
+            System.load(path);
+        }
     }
 
     private void turnOff(Throwable cause) {

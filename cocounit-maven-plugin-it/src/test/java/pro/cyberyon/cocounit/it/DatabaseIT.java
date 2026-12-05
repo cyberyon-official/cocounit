@@ -20,6 +20,7 @@ import java.io.File;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -34,10 +35,13 @@ import java.util.stream.IntStream;
 
 import org.junit.Assert;
 import org.junit.Test;
+import org.sqlite.SQLiteJDBCLoader;
+import org.sqlite.util.LibraryLoaderUtil;
 
 import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
+import pro.cyberyon.cocounit.util.FileUtil;
 
 public class DatabaseIT extends AbstractSurefireIT {
 
@@ -45,6 +49,10 @@ public class DatabaseIT extends AbstractSurefireIT {
 
     private static final boolean JAVA_24_OR_LATER = !System.getProperty("java.specification.version").startsWith("1.")
             && Integer.parseInt(System.getProperty("java.specification.version")) >= 24;
+
+    /** Surefire already sets "-ea". */
+    private static final String ARG_LINE = "-DargLine="
+            + (JAVA_24_OR_LATER ? "--enable-native-access=ALL-UNNAMED" : "-ea");
 
     @Test
     public void aClientFindsTheTestClassesOfAClass() throws Exception {
@@ -113,6 +121,69 @@ public class DatabaseIT extends AbstractSurefireIT {
     }
 
     @Test
+    public void everyBuildUsesOneNativeLibrary() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
+        File library = getNativeLibrary();
+        File directory = library.getParentFile();
+        byte[] packaged = FileUtil.loadBytes(SQLiteJDBCLoader.class.getResource(getLibraryResource()));
+        Path older = new File(directory, "3.0.0" + getLibraryResource().replace('/', '-')).toPath();
+        Files.deleteIfExists(library.toPath());
+        try {
+            Files.write(older, "older".getBytes(StandardCharsets.UTF_8));
+
+            String output = executeCleanTestStep(DATABASE, 0, 3, "-DforkCount=3", "-DreuseForks=false", ARG_LINE);
+            long lastModified = library.lastModified();
+            executeCleanTestStep(DATABASE, 0, 0, "-DforkCount=3", "-DreuseForks=false", ARG_LINE);
+
+            assertNoWarning(output);
+            Assert.assertArrayEquals(packaged, Files.readAllBytes(library.toPath()));
+            Assert.assertEquals(lastModified, library.lastModified());
+            Assert.assertArrayEquals(new String[] { library.getName() },
+                    directory.list((parent, name) -> name.startsWith(SQLiteJDBCLoader.getVersion())));
+            Assert.assertEquals("older", new String(Files.readAllBytes(older), StandardCharsets.UTF_8));
+            Assert.assertArrayEquals(new String[] { "cocounit.db" },
+                    new File(getTestDir(DATABASE), "application/.cocounit").list());
+        } finally {
+            Files.deleteIfExists(older);
+        }
+    }
+
+    @Test
+    public void aKilledTestJvmLeavesNoTemporaryFile() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), "junit5-jupiter");
+        Path source = new File(getTestDir("junit5-jupiter"), "src/main/java/p/A.java").toPath();
+        String original = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+        Path temporary = Files.createTempDirectory(Paths.get("target").toAbsolutePath(), "temporary");
+        executeCleanTestStep("junit5-jupiter", 0, 5);
+        try {
+            Files.write(source, original.replace("return 1;", "Runtime.getRuntime().halt(1); return 1;")
+                    .getBytes(StandardCharsets.UTF_8));
+            executeCleanTestStep("junit5-jupiter", 1, 0, "-DargLine=-Djava.io.tmpdir=" + temporary);
+
+            Assert.assertArrayEquals(new String[0],
+                    temporary.toFile().list((parent, name) -> name.startsWith("sqlite-")));
+        } finally {
+            Files.write(source, original.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    public void anUnusableNativeLibraryShowsNothing() throws Exception {
+        CocounitPaths.removeCocounitDirectories(getClass(), "junit5-jupiter");
+        Path library = getNativeLibrary().toPath();
+        Files.deleteIfExists(library);
+        Files.createDirectory(library);
+        try {
+            String output = executeCleanTestStep("junit5-jupiter", 0, 5, ARG_LINE);
+            executeCleanTestStep("junit5-jupiter", 0, 0, ARG_LINE);
+
+            assertNoWarning(output);
+        } finally {
+            Files.delete(library);
+        }
+    }
+
+    @Test
     public void aMovedProjectRunsNoTest() throws Exception {
         CocounitPaths.removeCocounitDirectories(getClass(), DATABASE);
         File project = getTestDir(DATABASE);
@@ -135,21 +206,15 @@ public class DatabaseIT extends AbstractSurefireIT {
     @Test
     public void theTestOutputShowsNoNewWarning() throws Exception {
         CocounitPaths.removeCocounitDirectories(getClass(), "junit5-jupiter");
-        List<String> options = new ArrayList<String>(Arrays.asList("-Dcocounit.methodselection=true",
-                "-Dcocounit.forcefailing=true", "-Dcocounit.xargs=dependencies.format=PREFIX_TXT"));
-        if (JAVA_24_OR_LATER) {
-            options.add("-DargLine=--enable-native-access=ALL-UNNAMED");
-        }
-        String[] array = options.toArray(new String[0]);
+        String[] options = { "-Dcocounit.methodselection=true", "-Dcocounit.forcefailing=true",
+                "-Dcocounit.xargs=dependencies.format=PREFIX_TXT", ARG_LINE };
 
-        String first = executeCleanTestStep("junit5-jupiter", 0, 5, array);
-        String second = executeCleanTestStep("junit5-jupiter", 0, 0, array);
+        String first = executeCleanTestStep("junit5-jupiter", 0, 5, options);
+        String second = executeCleanTestStep("junit5-jupiter", 0, 0, options);
 
         Assert.assertFalse(first, first.contains("WARNING: Cocounit"));
         Assert.assertFalse(second, second.contains("WARNING: Cocounit"));
-        String testOutput = first.substring(first.indexOf("T E S T S"));
-        Assert.assertFalse(testOutput, testOutput.contains("WARN"));
-        Assert.assertFalse(testOutput, testOutput.contains("sqlite"));
+        assertNoWarning(first);
     }
 
     @Test
@@ -251,6 +316,24 @@ public class DatabaseIT extends AbstractSurefireIT {
     }
 
     // INTERNAL
+
+    /** The copy that Cocounit keeps in the local Maven repository. */
+    private static File getNativeLibrary() throws Exception {
+        File junit = new File(Test.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        File repository = junit.getParentFile().getParentFile().getParentFile().getParentFile();
+        return new File(repository, "pro/cyberyon/cocounit/cocounit-core/" + SQLiteJDBCLoader.getVersion()
+                + getLibraryResource().replace('/', '-'));
+    }
+
+    private static String getLibraryResource() {
+        return LibraryLoaderUtil.getNativeLibResourcePath() + "/" + LibraryLoaderUtil.getNativeLibName();
+    }
+
+    private static void assertNoWarning(String output) {
+        String testOutput = output.substring(output.indexOf("T E S T S"));
+        Assert.assertFalse(testOutput, testOutput.contains("WARN"));
+        Assert.assertFalse(testOutput, testOutput.contains("sqlite"));
+    }
 
     /** Returns the first column of a query's rows. */
     private static List<String> query(File database, String sql) throws Exception {

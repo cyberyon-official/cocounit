@@ -14,6 +14,10 @@ Each module has one SQLite database, `.cocounit/cocounit.db`. The
 `cocounit-core` jar embeds the SQLite driver in its own class loader, so
 projects keep their own driver.
 
+All builds share one copy of the driver's native library, in the local
+Maven repository. The home folder is refused: some projects point
+`user.home` under `target`, which `clean` deletes.
+
 Cocounit never enables native access, for its driver or for the project:
 Java's warning about it, from Java 24, is accepted.
 
