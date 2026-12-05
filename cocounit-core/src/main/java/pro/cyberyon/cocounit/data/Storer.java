@@ -390,6 +390,10 @@ public final class Storer {
                 partial.delete();
             }
         }
+        // On Linux, the JVM warns before loading a non-ELF path.
+        if (!library.isFile()) {
+            return;
+        }
         Field extracted = driver.getDeclaredField("extracted");
         extracted.setAccessible(true);
         Class.forName(LibraryLoader.class.getName(), true, sDriverLoader).getMethod("load", String.class)
