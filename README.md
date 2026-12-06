@@ -337,11 +337,39 @@ Instructions for agents and humans start from `CLAUDE.md`.
 
 ## Release
 
-1. Have a Central Portal account owning the `pro.cyberyon` namespace and a GPG key published on a key server.
-2. Add a `<server>` with id `central` and your Portal user token to `~/.m2/settings.xml`.
-3. Set the release version on every line marked `CocounitVersion` (`git grep -l CocounitVersion`).
-4. Run `./mvnw -P release clean deploy` with the `JAVA_TOOL_OPTIONS` of "Developing".
-5. On central.sonatype.com, check the validated deployment holds `cocounit-parent`, `cocounit-core` and `cocounit-maven-plugin`, then press Publish.
+The `Release` workflow (`.github/workflows/release.yml`) publishes the
+version of `main`, without `-SNAPSHOT`, to Maven Central. It needs a
+Central Portal account owning the `pro.cyberyon` namespace, a GPG key
+published on a key server, and these repository secrets:
+
+| Secret | Holds |
+| ------ | ----- |
+| `CENTRAL_USERNAME` | The username of your Portal user token. |
+| `CENTRAL_PASSWORD` | The password of your Portal user token. |
+| `GPG_PRIVATE_KEY` | The signing key, ASCII-armored (`gpg --armor --export-secret-keys <key id>`). |
+| `GPG_PASSPHRASE` | The passphrase of that key. |
+
+On GitHub, open Actions › Release › Run workflow from `main` and choose
+the version that follows: after `1.1.1`, `patch` gives `1.1.2-SNAPSHOT`,
+`minor` `1.2.0-SNAPSHOT` and `major` `2.0.0-SNAPSHOT`. The run tests and
+uploads the release, waits until the Portal says it is published, then
+pushes tag `v<version>` and the next version on every line marked
+`CocounitVersion` to `main`.
+
+When a run fails:
+
+- Before the publication, it pushes nothing and says to check the
+  Portal. On central.sonatype.com, drop a failed deployment, fix the
+  cause and start again. A deployment the Portal publishes after the
+  run gave up needs by hand the tag and the next version the run would
+  have pushed. Check the Portal the same way after a cancelled run.
+- After the publication, it says so, and its `git push` lines show
+  which ref reached `origin`. A ref missing there existed only on
+  the runner, so you redo it. A missing tag goes on the commit that sets
+  the released version, named in the error. A missing `main` (a commit
+  pushed to `main` during the run rejects it) gets the next version by
+  hand. When both are missing, set the released version on `main`, tag
+  it, then set the next version.
 
 ## Credits
 
