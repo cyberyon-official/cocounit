@@ -11,7 +11,7 @@
   <artifactId>database-test-application</artifactId>
 
   <properties>
-    <cocounitVersion>1.1.1-SNAPSHOT</cocounitVersion> <!-- CocounitVersion -->
+    <cocounitVersion>1.1.1</cocounitVersion> <!-- CocounitVersion -->
   </properties>
 
   <dependencies>

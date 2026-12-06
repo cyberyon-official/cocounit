@@ -5,7 +5,7 @@
   <parent>
     <artifactId>cocounit-parent</artifactId>
     <groupId>pro.cyberyon.cocounit</groupId>
-    <version>1.1.1-SNAPSHOT</version> <!-- CocounitVersion -->
+    <version>1.1.1</version> <!-- CocounitVersion -->
   </parent>
 
   <artifactId>cocounit-maven-plugin</artifactId>
