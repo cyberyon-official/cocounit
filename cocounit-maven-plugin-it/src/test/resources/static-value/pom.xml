@@ -7,7 +7,7 @@
     <version>1.0-SNAPSHOT</version>
 
     <properties>
-      <cocounitVersion>1.1.1</cocounitVersion> <!-- CocounitVersion -->
+      <cocounitVersion>1.2.0-SNAPSHOT</cocounitVersion> <!-- CocounitVersion -->
       <surefireVersion>3.5.2</surefireVersion>
       <junitGroupId>org.junit.jupiter</junitGroupId>
       <junitArtifactId>junit-jupiter</junitArtifactId>
