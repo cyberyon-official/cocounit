@@ -34,6 +34,8 @@ import pro.cyberyon.cocounit.research.Research;
 import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.util.Types;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.io.File;
 import java.io.IOException;
@@ -126,10 +128,17 @@ public final class CocounitCFT implements ClassFileTransformer {
         // this argument seems not necessary.
         ClassWriter classWriter = new ClassWriter(classReader,
         /* ClassWriter.COMPUTE_FRAMES | */ClassWriter.COMPUTE_MAXS);
-        CoverageClassVisitor visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined);
+        Set<String> computingMethods = new HashSet<String>();
+        CoverageClassVisitor visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, computingMethods);
         // NOTE: cannot skip debug as some tests depend on these info.
         // classReader.accept(asmClassVisitor, ClassReader.SKIP_DEBUG);
         classReader.accept(visitor, 0);
+        if (!computingMethods.isEmpty()) {
+            // The start of these methods was visited before their writes.
+            classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
+            visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, computingMethods);
+            classReader.accept(visitor, 0);
+        }
         if (!visitor.isInstrumented()) {
             recordUninstrumentedClass(loader, className, "class file version is not supported");
         }
@@ -248,9 +257,10 @@ public final class CocounitCFT implements ClassFileTransformer {
      * Creates class visitor to instrument for coverage based on configuration
      * options.
      */
-    private CoverageClassVisitor createCoverageClassVisitor(String className, ClassWriter cv, boolean isRedefined) {
+    private CoverageClassVisitor createCoverageClassVisitor(String className, ClassWriter cv, boolean isRedefined,
+            Set<String> computingMethods) {
         // We cannot change classfiles if class is being redefined.
-        return new CoverageClassVisitor(className, cv);
+        return new CoverageClassVisitor(className, cv, computingMethods);
     }
 
     // Check if loader knows about monitors, otherwise do not
