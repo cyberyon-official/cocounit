@@ -17,7 +17,8 @@
 
 package pro.cyberyon.cocounit.instrument;
 
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -89,8 +90,11 @@ public class CoverageClassVisitor extends ClassVisitor {
     /** Count unique probes */
     private static final AtomicInteger sProbeCounter = new AtomicInteger();
 
-    /** Names of the fields declared by the visited class */
-    private final Set<String> mDeclaredFieldNames = new HashSet<String>();
+    /** Declared fields: name to access modifiers */
+    private final Map<String, Integer> mDeclaredFields = new HashMap<String, Integer>();
+
+    /** Methods (name and descriptor) that may compute a static value */
+    private final Set<String> mComputingMethods;
 
     /**
      * Constructor.
@@ -99,9 +103,12 @@ public class CoverageClassVisitor extends ClassVisitor {
      *            The name of the class in the internal form.
      * @param cv
      *            Nested class visitor.
+     * @param computingMethods
+     *            Methods to surround; the visit adds the ones it finds
      */
-    public CoverageClassVisitor(String className, ClassVisitor cv) {
+    public CoverageClassVisitor(String className, ClassVisitor cv, Set<String> computingMethods) {
         super(Instr.ASM_API_VERSION, cv);
+        this.mComputingMethods = computingMethods;
         this.mClassName = className;
         this.mProbeId = sProbeCounter.incrementAndGet();
     }
@@ -129,7 +136,7 @@ public class CoverageClassVisitor extends ClassVisitor {
     @Override
     public FieldVisitor visitField(int access, String name, String desc, String signature, Object value) {
         // Fields are visited before methods.
-        mDeclaredFieldNames.add(name);
+        mDeclaredFields.put(name, access);
         return super.visitField(access, name, desc, signature, value);
     }
 
@@ -148,8 +155,7 @@ public class CoverageClassVisitor extends ClassVisitor {
             // Note that we do not ignore classes that are older than 49 (when
             // ldc could not load .class, but we treat them specially; see the
             // visitor).
-            boolean isNewerThanJava4 = mVersion >= 49 && mVersion <= MAX_SUPPORTED_JAVA_VERSION;
-            mv = createMethodVisitor(mv, mClassName, access, name, isNewerThanJava4);
+            mv = createMethodVisitor(mv, access, name, desc);
             // Special treatment for custom ClassLoaders (see the visitor).
             // TODO: Need to ensure that this is subclass of ClassLoader.
             if ((access & Opcodes.ACC_STATIC) == 0 &&
@@ -186,8 +192,8 @@ public class CoverageClassVisitor extends ClassVisitor {
     /**
      * Factory method.
      */
-    protected MethodVisitor createMethodVisitor(MethodVisitor mv, String className, int access, String name, boolean isNewerThanJava4) {
-        return new CoverageMethodVisitor(mClassName, mProbeId, sProbeCounter, access, name, mv, isNewerThanJava4,
-                mDeclaredFieldNames);
+    protected MethodVisitor createMethodVisitor(MethodVisitor mv, int access, String name, String desc) {
+        return new CoverageMethodVisitor(mClassName, mProbeId, sProbeCounter, access, name, desc, mv, mVersion,
+                mDeclaredFields, mComputingMethods);
     }
 }

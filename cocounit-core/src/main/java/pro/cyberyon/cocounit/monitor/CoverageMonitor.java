@@ -22,12 +22,16 @@ import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -44,6 +48,9 @@ public final class CoverageMonitor {
 
     /** Class name for ClassLoader */
     private static final String CLASS_LOADER_NAME = ClassLoader.class.getName();
+
+    /** Class name of the instrumentation that the JVM gives to agents */
+    private static final String JVM_INSTRUMENTATION_NAME = "sun.instrument.InstrumentationImpl";
 
     /** Collected classes */
     private static final Set<Class<?>> sClasses = new HashSet<Class<?>>();
@@ -80,6 +87,36 @@ public final class CoverageMonitor {
     private static final int PROBE_SIZE_MASK = PROBE_ARRAY_SIZE - 1;
     /** Probe array */
     private static final Class<?>[] PROBE_ARRAY = new Class<?>[PROBE_ARRAY_SIZE];
+
+    /** Class to the external form of its URL, or null */
+    private static final ClassValue<String> sClassURLs = new ClassValue<String>() {
+        @Override
+        protected String computeValue(Class<?> clz) {
+            String className = clz.getName();
+            String resourceName = className.substring(className.lastIndexOf(".") + 1).concat(".class");
+            try {
+                // A lookup walks the whole class path: once per class.
+                URL url = clz.getResource(resourceName);
+                return url == null ? null : url.toExternalForm();
+            } catch (SecurityException ex) {
+                Log.w("Unable to obtain resource because of security reasons.");
+                return null;
+            }
+        }
+    };
+
+    /** Class to the URLs its static values came from */
+    private static final Map<Class<?>, Set<String>> sStaticValueURLs = new HashMap<Class<?>, Set<String>>();
+
+    /** Probe ids of the methods already started */
+    private static final Set<Integer> sStartedIds = ConcurrentHashMap.newKeySet();
+
+    /** Probe id to the thread and class computing now */
+    private static final Map<Integer, Map.Entry<Thread, Class<?>>> sComputing =
+            new ConcurrentHashMap<Integer, Map.Entry<Thread, Class<?>>>();
+
+    /** Classes written since the last new URL */
+    private static final Set<Class<?>> sWrittenClasses = ConcurrentHashMap.newKeySet();
 
     // FRAMEWORK AND RUNTIME
 
@@ -141,6 +178,7 @@ public final class CoverageMonitor {
         for (String url : urls) {
             sURLs.add(url);
         }
+        sWrittenClasses.clear();
     }
 
     public static void addUncleanableURLs(String externalForm) {
@@ -243,27 +281,24 @@ public final class CoverageMonitor {
             if (!sClasses.add(clz)) {
                 return;
             }
+            Set<String> staticValueURLs = sStaticValueURLs.get(clz);
+            if (staticValueURLs != null) {
+                for (String url : staticValueURLs) {
+                    safeRecordURL(url);
+                }
+            }
         } finally {
             sLock.unlock();
         }
         // Instance methods have no probes, and interfaces run no constructor.
         h(clz);
 
-        String className = clz.getName();
-        String resourceName = className.substring(className.lastIndexOf(".") + 1).concat(".class");
-        URL url = null;
-        try {
-            // Find resource for the class (URL that we will use to extract
-            // the path).
-            url = clz.getResource(resourceName);
-        } catch (SecurityException ex) {
-            Log.w("Unable to obtain resource because of security reasons.");
-        }
+        String url = sClassURLs.get(clz);
         // If no URL obtained, return.
         if (url == null) {
             return;
         }
-        recordURL(url.toExternalForm());
+        recordURL(url);
     }
 
     /**
@@ -312,6 +347,60 @@ public final class CoverageMonitor {
         } else if (o != null && !(o instanceof Class<?>)) {
             t(o.getClass(), probeId);
         }
+    }
+
+    // STATIC VALUES
+
+    /** Start of a method that may compute static values. Only its first call counts. */
+    public static void startComputing(Class<?> clz, int probeId) {
+        if (sStartedIds.add(probeId)) {
+            sComputing.put(probeId, currentThreadComputing(clz));
+            // What the test already used has to be recorded again.
+            cleanCaches();
+        }
+    }
+
+    /** End of the method with the given probe id. */
+    public static void stopComputing(int probeId) {
+        Map.Entry<Thread, Class<?>> computing = sComputing.get(probeId);
+        if (computing != null && computing.getKey() == Thread.currentThread()) {
+            sComputing.remove(probeId);
+        }
+    }
+
+    /** Write to a static field. The value may come from the caller. */
+    public static void written(Class<?> clz) {
+        // No lock here: the write may be in a loop.
+        if (sWrittenClasses.contains(clz) || sComputing.containsValue(currentThreadComputing(clz))) {
+            return;
+        }
+        try {
+            sLock.lock();
+            getOrCreateStaticValueURLs(clz).addAll(sURLs);
+            sWrittenClasses.add(clz);
+        } finally {
+            sLock.unlock();
+        }
+    }
+
+    /** Write to a static field that a superclass may declare. */
+    public static void writtenHierarchy(Class<?> clz) {
+        for (Class<?> c = clz; c != null && !Types.isIgnorable(c); c = c.getSuperclass()) {
+            written(c);
+        }
+    }
+
+    /** Write of an {@link java.lang.instrument.Instrumentation} to a static field. */
+    public static void writtenInstrumentation(Object instrumentation, Class<?> clz) {
+        // The JVM's attach thread hands this object to agents.
+        if (instrumentation == null || !instrumentation.getClass().getName().equals(JVM_INSTRUMENTATION_NAME)
+                || !Thread.currentThread().getName().equals("Attach Listener")) {
+            writtenHierarchy(clz);
+        }
+    }
+
+    private static Map.Entry<Thread, Class<?>> currentThreadComputing(Class<?> clz) {
+        return new AbstractMap.SimpleImmutableEntry<Thread, Class<?>>(Thread.currentThread(), clz);
     }
 
     // IO SUPPORT
@@ -368,10 +457,24 @@ public final class CoverageMonitor {
     private static void safeRecordURL(String externalForm) {
         try {
             sLock.lock();
-            sURLs.add(externalForm);
+            if (sURLs.add(externalForm)) {
+                sWrittenClasses.clear();
+            }
+            for (Map.Entry<Thread, Class<?>> computing : sComputing.values()) {
+                getOrCreateStaticValueURLs(computing.getValue()).add(externalForm);
+            }
         } finally {
             sLock.unlock();
         }
+    }
+
+    private static Set<String> getOrCreateStaticValueURLs(Class<?> clz) {
+        Set<String> urls = sStaticValueURLs.get(clz);
+        if (urls == null) {
+            urls = new HashSet<String>();
+            sStaticValueURLs.put(clz, urls);
+        }
+        return urls;
     }
 
     // FILTERS
