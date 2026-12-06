@@ -21,6 +21,8 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
@@ -74,5 +76,11 @@ public abstract class AbstractMavenPluginIT extends AbstractIT {
     protected void executeCleanStep(String testName, String... options) throws Exception {
         MavenCmd.Phase[] phases = new MavenCmd.Phase[] { MavenCmd.Phase.CLEAN };
         executeStep(testName, 0, 0, phases, options);
+    }
+
+    protected static void assertSkipped(File projectDir, String testClass) throws Exception {
+        File report = new File(projectDir, "target/cocounit-selection.txt");
+        List<String> lines = Files.readAllLines(report.toPath(), StandardCharsets.UTF_8);
+        Assert.assertTrue(report + ": " + lines, lines.contains("skipped " + testClass));
     }
 }
