@@ -88,6 +88,23 @@ public final class CoverageMonitor {
     /** Probe array */
     private static final Class<?>[] PROBE_ARRAY = new Class<?>[PROBE_ARRAY_SIZE];
 
+    /** Class to the external form of its URL, or null */
+    private static final ClassValue<String> sClassURLs = new ClassValue<String>() {
+        @Override
+        protected String computeValue(Class<?> clz) {
+            String className = clz.getName();
+            String resourceName = className.substring(className.lastIndexOf(".") + 1).concat(".class");
+            try {
+                // A lookup walks the whole class path: once per class.
+                URL url = clz.getResource(resourceName);
+                return url == null ? null : url.toExternalForm();
+            } catch (SecurityException ex) {
+                Log.w("Unable to obtain resource because of security reasons.");
+                return null;
+            }
+        }
+    };
+
     /** Class to the URLs its static values came from */
     private static final Map<Class<?>, Set<String>> sStaticValueURLs = new HashMap<Class<?>, Set<String>>();
 
@@ -276,21 +293,12 @@ public final class CoverageMonitor {
         // Instance methods have no probes, and interfaces run no constructor.
         h(clz);
 
-        String className = clz.getName();
-        String resourceName = className.substring(className.lastIndexOf(".") + 1).concat(".class");
-        URL url = null;
-        try {
-            // Find resource for the class (URL that we will use to extract
-            // the path).
-            url = clz.getResource(resourceName);
-        } catch (SecurityException ex) {
-            Log.w("Unable to obtain resource because of security reasons.");
-        }
+        String url = sClassURLs.get(clz);
         // If no URL obtained, return.
         if (url == null) {
             return;
         }
-        recordURL(url.toExternalForm());
+        recordURL(url);
     }
 
     /**
