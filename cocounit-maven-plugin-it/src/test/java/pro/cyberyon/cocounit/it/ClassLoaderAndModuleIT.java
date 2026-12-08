@@ -21,8 +21,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import org.junit.Assume;
-import org.junit.Test;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
@@ -56,7 +56,7 @@ public class ClassLoaderAndModuleIT extends AbstractSurefireIT {
     // The code under test is a named module (module-info.java).
     @Test
     public void testJupiterOnModulePath() throws Exception {
-        Assume.assumeTrue(getJavaMajorVersion() >= 11);
+        Assumptions.assumeTrue(getJavaMajorVersion() >= 11);
         String testName = "junit5-modular";
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
         File a = new File(getTestDir(testName), "src/main/java/p/A.java");

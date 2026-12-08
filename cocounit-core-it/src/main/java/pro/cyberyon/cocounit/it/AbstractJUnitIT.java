@@ -17,7 +17,7 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
+import org.junit.jupiter.api.Assertions;
 
 import pro.cyberyon.cocounit.Config;
 
@@ -74,17 +74,17 @@ public abstract class AbstractJUnitIT extends AbstractIT {
 
         JavacCmd javac = new JavacCmd(testdir, classpath, files.toArray(new String[0]));
         javac.execute();
-        Assert.assertTrue("Unsuccessful compilation: " +
-                          javac.getCommandAsString() + " | " +
-                          javac.getOutputAsString(),
-                          javac.isSuccess());
+        Assertions.assertTrue(javac.isSuccess(),
+                              "Unsuccessful compilation: " +
+                              javac.getCommandAsString() + " | " +
+                              javac.getOutputAsString());
 
         JUnitCmd junit = new JUnitCmd(testdir, classpath, testClass.replace(".java", ""), Config.AgentMode.JUNIT, cocounitOptions);
         junit.execute();
-        Assert.assertTrue("Unsuccessful JUnit run: " +
-                          junit.getCommandAsString() + " | " +
-                          junit.getOutputAsString(),
-                          junit.isSuccess());
-        Assert.assertEquals(expectedNumOfTests, getNumOfTests(junit.getOutput()));
+        Assertions.assertTrue(junit.isSuccess(),
+                              "Unsuccessful JUnit run: " +
+                              junit.getCommandAsString() + " | " +
+                              junit.getOutputAsString());
+        Assertions.assertEquals(expectedNumOfTests, getNumOfTests(junit.getOutput()));
     }
 }

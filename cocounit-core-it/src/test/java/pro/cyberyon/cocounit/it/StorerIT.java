@@ -24,10 +24,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import org.junit.Assert;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
@@ -36,12 +35,12 @@ import pro.cyberyon.cocounit.data.Storer;
 
 public class StorerIT {
 
-    @Rule
-    public TemporaryFolder folder = new TemporaryFolder();
+    @TempDir
+    File folder;
 
     @Test
     public void sharedDependenciesTakeLessSpaceThanFlatFiles() throws Exception {
-        File rootDir = Config.createRootDir(folder.getRoot());
+        File rootDir = Config.createRootDir(folder);
         Storer storer = new Storer(rootDir);
         Set<RegData> dependencies = createDependencies(500);
 
@@ -53,14 +52,14 @@ public class StorerIT {
             }
         }
 
-        Assert.assertEquals(500, storer.load("p.Test49", "").size());
+        Assertions.assertEquals(500, storer.load("p.Test49", "").size());
         long databaseSize = new File(rootDir, "cocounit.db").length();
-        Assert.assertTrue(databaseSize + " >= " + flatFilesSize, databaseSize < flatFilesSize);
+        Assertions.assertTrue(databaseSize < flatFilesSize, databaseSize + " >= " + flatFilesSize);
     }
 
     @Test
     public void concurrentSavesKeepEveryDependency() throws Exception {
-        final File rootDir = Config.createRootDir(folder.getRoot());
+        final File rootDir = Config.createRootDir(folder);
         final Set<RegData> dependencies = createDependencies(10);
         final List<Throwable> failures = new ArrayList<Throwable>();
         List<Thread> threads = new ArrayList<Thread>();
@@ -89,51 +88,51 @@ public class StorerIT {
             thread.join();
         }
 
-        Assert.assertEquals(new ArrayList<Throwable>(), failures);
+        Assertions.assertEquals(new ArrayList<Throwable>(), failures);
         Storer storer = new Storer(rootDir);
-        Assert.assertEquals(10, storer.load("p.CommonTest", "").size());
+        Assertions.assertEquals(10, storer.load("p.CommonTest", "").size());
         for (int i = 0; i < 8; i++) {
             for (int j = 0; j < 20; j++) {
-                Assert.assertEquals(10, storer.load("p.Writer" + i + "Test" + j, "").size());
+                Assertions.assertEquals(10, storer.load("p.Writer" + i + "Test" + j, "").size());
             }
         }
     }
 
     @Test
     public void aSharedDependencyIsReadOnce() throws Exception {
-        File file = folder.newFile("shared.txt");
+        File file = new File(folder, "shared.txt");
         Files.write(file.toPath(), new byte[] { 1 });
         String[] externalForms = { file.toURI().toURL().toExternalForm() };
-        Storer storer = new Storer(Config.createRootDir(folder.getRoot()));
+        Storer storer = new Storer(Config.createRootDir(folder));
         DependencyAnalyzer saver = new DependencyAnalyzer(Config.createHasher(), storer);
         saver.saveTestDependencies("p.ATest", "", externalForms);
         saver.saveTestDependencies("p.BTest", "", externalForms);
 
         DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(), storer);
-        Assert.assertFalse(analyzer.isTestAffected("p.ATest", ""));
+        Assertions.assertFalse(analyzer.isTestAffected("p.ATest", ""));
         Files.write(file.toPath(), new byte[] { 2 });
 
-        Assert.assertFalse(analyzer.isTestAffected("p.BTest", ""));
-        Assert.assertTrue(new DependencyAnalyzer(Config.createHasher(), storer).isTestAffected("p.BTest", ""));
+        Assertions.assertFalse(analyzer.isTestAffected("p.BTest", ""));
+        Assertions.assertTrue(new DependencyAnalyzer(Config.createHasher(), storer).isTestAffected("p.BTest", ""));
     }
 
     @Test
     public void onlyAChangedOutcomeIsWritten() throws Exception {
-        File rootDir = Config.createRootDir(folder.getRoot());
+        File rootDir = Config.createRootDir(folder);
         Storer storer = new Storer(rootDir);
 
         storer.saveOutcome("p.ATest", false);
-        Assert.assertFalse(new File(rootDir, "cocounit.db").exists());
+        Assertions.assertFalse(new File(rootDir, "cocounit.db").exists());
 
         storer.saveOutcome("p.ATest", true);
-        Assert.assertEquals(Arrays.asList("p.ATest"), storer.loadFailingClasses());
+        Assertions.assertEquals(Arrays.asList("p.ATest"), storer.loadFailingClasses());
 
         storer.saveOutcome("p.ATest", false);
-        Assert.assertEquals(new ArrayList<String>(), storer.loadFailingClasses());
+        Assertions.assertEquals(new ArrayList<String>(), storer.loadFailingClasses());
     }
 
     private Set<RegData> createDependencies(int count) throws Exception {
-        String directory = folder.getRoot().toURI().toString();
+        String directory = folder.toURI().toString();
         Set<RegData> dependencies = new HashSet<RegData>();
         for (int i = 0; i < count; i++) {
             dependencies.add(new RegData(directory + "target/classes/p/Dependency" + i + ".class", "123456789" + i));

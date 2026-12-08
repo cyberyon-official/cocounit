@@ -21,7 +21,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 

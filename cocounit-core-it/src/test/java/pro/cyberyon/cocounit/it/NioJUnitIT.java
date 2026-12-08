@@ -19,9 +19,9 @@ package pro.cyberyon.cocounit.it;
 
 import java.util.Set;
 
-import org.junit.Assert;
-import org.junit.Assume;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
@@ -32,13 +32,13 @@ public class NioJUnitIT extends AbstractJUnitIT {
     public void testNiofilesread() throws Exception {
         // File dependencies are collected with a SecurityManager, which
         // cannot be installed on Java 24+ (JEP 486).
-        Assume.assumeTrue(getJavaMajorVersion() < 24);
+        Assumptions.assumeTrue(getJavaMajorVersion() < 24);
         String testName = "niofilesread";
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
 
         int expectedNumOfTests = 1;
         javacJUnit(testName, expectedNumOfTests, "CTest.java", "C1.java", Config.DEPENDENCIES_NIO_N + "=txt");
-        Assert.assertTrue(dependencyExists(testName, "CTest", "README.txt"));
+        Assertions.assertTrue(dependencyExists(testName, "CTest", "README.txt"));
     }
 
     private static int getJavaMajorVersion() {

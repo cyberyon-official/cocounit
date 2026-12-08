@@ -19,9 +19,9 @@ package pro.cyberyon.cocounit.it;
 
 import java.util.Arrays;
 
-import org.junit.Assume;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
@@ -33,7 +33,7 @@ public class StaticValueIT extends AbstractSurefireIT {
     /** Number of JUnit 5 tests */
     private static final int JUPITER_ALL = 11;
 
-    @Before
+    @BeforeEach
     public void removeCocounitDirectories() throws Exception {
         CocounitPaths.removeCocounitDirectories(getClass(), TEST_NAME);
     }
@@ -63,7 +63,7 @@ public class StaticValueIT extends AbstractSurefireIT {
     // JUnit 6 requires Java 17.
     @Test
     public void testJUnit6() throws Exception {
-        Assume.assumeTrue(Float.parseFloat(System.getProperty("java.specification.version")) >= 17);
+        Assumptions.assumeTrue(Float.parseFloat(System.getProperty("java.specification.version")) >= 17);
         String[] options = { "-DjunitVersion=6.0.3", "-DjavaVersion=17" };
         executeCleanTestStep(TEST_NAME, 0, JUPITER_ALL, options);
         checkOnlyUnrelatedTestIsSkipped(JUPITER_ALL, options);

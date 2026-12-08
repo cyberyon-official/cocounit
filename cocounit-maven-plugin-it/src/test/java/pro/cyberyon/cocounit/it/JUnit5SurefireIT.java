@@ -24,9 +24,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import org.junit.Assert;
-import org.junit.Assume;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
@@ -116,7 +116,7 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     // JUnit 6 requires Java 17.
     @Test
     public void testJUnit6() throws Exception {
-        Assume.assumeTrue(getJavaMajorVersion() >= 17);
+        Assumptions.assumeTrue(getJavaMajorVersion() >= 17);
         String[] options = { "-DjunitVersion=6.0.3", "-DjavaVersion=17" };
         CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
         executeCleanTestStep(JUPITER, 0, JUPITER_ALL, options);
@@ -147,7 +147,7 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     // BTest reads README.txt.
     @Test
     public void testTracking() throws Exception {
-        Assume.assumeTrue(getJavaMajorVersion() < 24);
+        Assumptions.assumeTrue(getJavaMajorVersion() < 24);
         CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
         File readme = new File(getTestDir(JUPITER), "README.txt");
         String original = read(readme);
@@ -170,15 +170,15 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
     // Java 12 added -Djava.security.manager=disallow.
     @Test
     public void testTrackingRefusedByJava() throws Exception {
-        Assume.assumeTrue(getJavaMajorVersion() >= 12);
+        Assumptions.assumeTrue(getJavaMajorVersion() >= 12);
         CocounitPaths.removeCocounitDirectories(getClass(), JUPITER);
         MavenCmd maven = new MavenCmd(getTestDir(JUPITER), MavenCmd.Phase.TEST,
                 new String[] { TRACKING, "-DargLine=-Djava.security.manager=disallow" });
         maven.execute();
         String output = maven.getOutputAsString();
-        Assert.assertEquals(output, 1, maven.getExitStatus());
-        Assert.assertTrue(output, output.contains("add -Djava.security.manager=allow"));
-        Assert.assertTrue(output, output.contains("From Java 24, remove tracking"));
+        Assertions.assertEquals(1, maven.getExitStatus(), output);
+        Assertions.assertTrue(output.contains("add -Djava.security.manager=allow"), output);
+        Assertions.assertTrue(output.contains("From Java 24, remove tracking"), output);
     }
 
     // INTERNAL
@@ -210,14 +210,14 @@ public class JUnit5SurefireIT extends AbstractSurefireIT {
      */
     private void assertSelection(String... expected) throws Exception {
         File report = new File(getTestDir(JUPITER), "target/cocounit-selection.txt");
-        Assert.assertTrue("Missing " + report, report.exists());
+        Assertions.assertTrue(report.exists(), "Missing " + report);
         List<String> entries = new ArrayList<String>();
         for (String line : Files.readAllLines(report.toPath(), StandardCharsets.UTF_8)) {
             if (!line.startsWith("#") && !line.trim().isEmpty()) {
                 entries.add(line);
             }
         }
-        Assert.assertEquals(Arrays.asList(expected), entries);
+        Assertions.assertEquals(Arrays.asList(expected), entries);
     }
 
     private static int getJavaMajorVersion() {
