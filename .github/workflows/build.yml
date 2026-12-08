@@ -53,5 +53,6 @@ jobs:
           name: test-reports-java-${{ matrix.java }}
           path: |
             */target/surefire-reports/
+            */target/failsafe-reports/
             */target/invoker-reports/
           if-no-files-found: ignore
