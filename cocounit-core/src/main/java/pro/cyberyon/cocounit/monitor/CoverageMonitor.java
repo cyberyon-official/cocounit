@@ -18,6 +18,8 @@
 package pro.cyberyon.cocounit.monitor;
 
 import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -387,6 +389,23 @@ public final class CoverageMonitor {
     public static void writtenHierarchy(Class<?> clz) {
         for (Class<?> c = clz; c != null && !Types.isIgnorable(c); c = c.getSuperclass()) {
             written(c);
+        }
+    }
+
+    /** Store into a static array, collection or atomic of the class. */
+    public static void stored(Class<?> clz) {
+        String url = sClassURLs.get(clz);
+        // Library caches would link every test class.
+        if (url == null || !url.startsWith("jar:")) {
+            writtenHierarchy(clz);
+        }
+    }
+
+    /** Store through reflection; only a static field links. */
+    public static void storedField(Field field) {
+        // A null field throws from the reflective call itself.
+        if (field != null && Modifier.isStatic(field.getModifiers())) {
+            stored(field.getDeclaringClass());
         }
     }
 

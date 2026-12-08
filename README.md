@@ -269,7 +269,13 @@ running.
   that write the same static field (e.g., in `@BeforeEach`) also depend
   on what the earlier ones used, so fewer tests are skipped.  A static
   counter that only adds a constant to itself (e.g., `id = next++`)
-  links no test classes.
+  links no test classes.  Storing into a static array, a `java.util`
+  collection or atomic links like a static field write when the same
+  method reads the static field and stores into it; a store through a
+  getter, a helper or a method reference links nothing.  Setting a
+  static field through `java.lang.reflect.Field` links too.  A class
+  loaded from a jar (a library, or a sibling module packaged as a jar)
+  is never linked this way.
 * Test classes have to be loaded by the system class loader, so
   Cocounit sets Surefire `useSystemClassLoader` to `true` (with a
   warning) if it is `false`.  Projects with a `module-info.java` (run

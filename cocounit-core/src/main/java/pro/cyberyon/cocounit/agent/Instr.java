@@ -44,6 +44,7 @@ public final class Instr {
     public static final String STRING_CLASS_DESC = "(Ljava/lang/String;)Ljava/lang/Class;";
     public static final String CLASS_V_DESC = "(Ljava/lang/Class;)V";
     public static final String CLASS_I_V_DESC = "(Ljava/lang/Class;I)V";
+    public static final String FIELD_V_DESC = "(Ljava/lang/reflect/Field;)V";
     public static final String I_V_DESC = "(I)V";
     public static final String STRING_V_DESC = "(Ljava/lang/String;)V";
     public static final String OBJECT_V_DESC = "(Ljava/lang/Object;)V";
@@ -78,6 +79,8 @@ public final class Instr {
     public static final String COVERAGE_MONITOR_WRITTEN_MNAME = "written";
     public static final String COVERAGE_MONITOR_WRITTEN_HIERARCHY_MNAME = "writtenHierarchy";
     public static final String COVERAGE_MONITOR_WRITTEN_INSTRUMENTATION_MNAME = "writtenInstrumentation";
+    public static final String COVERAGE_MONITOR_STORED_MNAME = "stored";
+    public static final String COVERAGE_MONITOR_STORED_FIELD_MNAME = "storedField";
 
     /** Loader monitor method name */
     public static final String LOADER_MONITOR_MNAME = "loadClass";
