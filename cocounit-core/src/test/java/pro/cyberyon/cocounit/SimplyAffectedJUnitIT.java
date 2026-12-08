@@ -15,24 +15,17 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import org.junit.jupiter.api.Test;
 
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
-
-public class JUnit5SimplyAffectedIT extends AbstractJUnit5IT {
+public class SimplyAffectedJUnitIT extends AbstractJUnitIT {
 
     @Test
     public void testSimplyaffected() throws Exception {
-        String testName = "junit5-simplyaffected";
+        String testName = "simplyaffected";
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
-        // First run: no dependencies collected yet.
-        javacJUnit5(testName, 2, "CTest.java", "C1.java");
-        // No change: the test class is not selected.
-        javacJUnit5(testName, 0, "CTest.java", "C1.java");
-        // C changed: the test class is selected.
-        javacJUnit5(testName, 2, "CTest.java", "C2.java");
-        javacJUnit5(testName, 0, "CTest.java", "C2.java");
+        javacJUnit(testName, 1, "CTest.java", "C1.java");
+        javacJUnit(testName, 1, "CTest.java", "C2.java");
     }
 }

@@ -15,13 +15,12 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it.util;
+package pro.cyberyon.cocounit;
 
 import java.io.File;
 
 import java.net.URL;
 
-import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.util.FileUtil;
 
 public class CocounitPaths {
@@ -53,7 +52,7 @@ public class CocounitPaths {
         String classpath = System.getProperty("java.class.path");
         String[] parts = classpath.split(System.getProperty("path.separator"));
         for (String part : parts) {
-            if (part.contains(prefix + Names.TOOL_VERSION + ".jar")) {
+            if (new File(part).getName().startsWith(prefix) && part.endsWith(".jar")) {
                 return part;
             }
         }

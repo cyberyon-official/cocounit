@@ -15,46 +15,52 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.util.List;
 import java.util.ArrayList;
-import java.util.Arrays;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
 
-import pro.cyberyon.cocounit.util.FileUtil;
+public class JavaCmd extends AbstractCmd {
 
-public class JavacCmd extends AbstractCmd {
-
-    /** Name of Java compiler executable */
-    public static final String JAVAC = "javac";
+    /** Name of Java executable */
+    public static final String JAVA = "java";
 
     /** Classpath */
-    public final String[] mClasspath;
+    private final String[] mClasspath;
 
-    /** Java files to compile */
-    public final String[] mFiles;
+    /** Main class */
+    private final String mMain;
+
+    private final Config.AgentMode mCocounitMode;
+
+    private final String mCocounitOptions;
 
     /**
      * Constructor.
      */
-    public JavacCmd(File cwd, String[] classpath, String[] files) {
+    public JavaCmd(File cwd, String[] classpath, String main, Config.AgentMode cocounitMode, String cocounitOptions) {
         super(cwd);
-        mClasspath = classpath;
-        mFiles = files;
+        this.mClasspath = classpath;
+        this.mMain = main;
+        this.mCocounitMode = cocounitMode;
+        this.mCocounitOptions = cocounitOptions;
     }
 
     protected String[] getCommand() {
         List<String> command = new ArrayList<String>();
-        command.add(JAVAC);
+        command.add(JAVA);
+        String cocounitOptions = mCocounitOptions;
+        if (!cocounitOptions.equals("")) {
+            cocounitOptions = Config.OPTION_SEPARATOR + cocounitOptions;
+        }
+        command.add("-javaagent:" + CocounitPaths.getCocounitCoreJarPath() + "=mode=" + mCocounitMode + cocounitOptions);
         if (mClasspath != null) {
             command.add("-cp");
             command.add(join(mClasspath, System.getProperty("path.separator")));
         }
-        command.addAll(Arrays.asList(mFiles));
+        command.add(mMain);
 
         return command.toArray(new String[command.size()]);
     }

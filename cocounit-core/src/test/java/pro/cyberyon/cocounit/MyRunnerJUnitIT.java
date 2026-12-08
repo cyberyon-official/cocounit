@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-present Milos Gligoric
+ * Copyright 2018-present Milos Gligoric
  * Modifications Copyright 2026-present Cyberyon (Cocounit, a fork of Ekstazi)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,25 +15,28 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import org.junit.jupiter.api.Test;
 
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
-
-public class TestSuiteJUnitIT extends AbstractJUnitIT {
+/**
+ * Test for custom JUnit runner.
+ */
+public class MyRunnerJUnitIT extends AbstractJUnitIT {
 
     @Test
-    public void testTestSuite() throws Exception {
-        String testName = "testsuite";
+    public void testRunner() throws Exception {
+        String testName = "myrunner";
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
 
-        int expectedNumOfTests = 2;
-        String[] codeUnderTest = new String[] { "ATest.java", "BTest.java", "C1.java" };
-        javacJUnit(testName, expectedNumOfTests, "AllTest.java", codeUnderTest);
+        String[] src = new String[] { "MyTestRunner.java", "C1.java" };
+        int expectedNumOfTests = 1;
+        javacJUnit(testName, expectedNumOfTests, "CTest.java", src);
+        expectedNumOfTests = 0;
+        javacJUnit(testName, expectedNumOfTests, "CTest.java", src);
 
+        src = new String[] { "MyTestRunner.java", "C2.java" };
         expectedNumOfTests = 1;
-        codeUnderTest = new String[] { "ATest.java", "BTest.java", "C2.java" };
-        javacJUnit(testName, expectedNumOfTests, "AllTest.java", codeUnderTest);
+        javacJUnit(testName, expectedNumOfTests, "CTest.java", src);
     }
 }
