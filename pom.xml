@@ -62,7 +62,6 @@
   <modules>
     <module>cocounit-maven-plugin</module>
     <module>cocounit-core</module>
-    <module>cocounit-maven-plugin-it</module>
     <module>cocounit-core-it</module>
   </modules>
 
@@ -142,7 +141,6 @@
             <configuration>
               <excludeArtifacts>
                 <artifact>cocounit-core-it</artifact>
-                <artifact>cocounit-maven-plugin-it</artifact>
               </excludeArtifacts>
             </configuration>
           </plugin>
