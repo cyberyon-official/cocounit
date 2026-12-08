@@ -1,6 +1,6 @@
 """Emits GitHub Actions error annotations for failed tests.
 
-Reads Surefire XML reports (TEST-*.xml) of all modules and prints one
+Reads the Surefire and invoker XML reports (TEST-*.xml) of all modules and prints one
 annotation per failed test (at most MAX_ANNOTATIONS), with the end of
 the failure message, so failures can be inspected without the logs.
 """
@@ -19,7 +19,8 @@ def escape(text):
 
 def main():
     count = 0
-    for report in sorted(glob.glob("*/target/surefire-reports/TEST-*.xml")):
+    reports = glob.glob("*/target/surefire-reports/TEST-*.xml") + glob.glob("*/target/invoker-reports/TEST-*.xml")
+    for report in sorted(reports):
         try:
             root = ET.parse(report).getroot()
         except ET.ParseError:

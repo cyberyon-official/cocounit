@@ -14,14 +14,6 @@
   <url>https://github.com/cyberyon-official/cocounit</url>
 
   <dependencies>
-    <!-- Reads the database as any client does; see DatabaseIT. -->
-    <dependency>
-      <groupId>org.xerial</groupId>
-      <artifactId>sqlite-jdbc</artifactId>
-      <version>${sqlite.version}</version>
-      <scope>test</scope>
-    </dependency>
-
     <dependency>
       <groupId>${project.groupId}</groupId>
       <artifactId>cocounit-core</artifactId>
@@ -41,6 +33,14 @@
   </dependencies>
 
   <build>
+    <testResources>
+      <testResource>
+        <directory>src/test/resources</directory>
+      </testResource>
+      <testResource>
+        <directory>../cocounit-maven-plugin/src/it/samples</directory>
+      </testResource>
+    </testResources>
     <plugins>
       <!-- skip unit test run, tests to be executed during integration-test -->
       <plugin>
@@ -63,6 +63,11 @@
             </goals>
             <configuration>
               <skip>false</skip>
+              <!-- Child builds read the plugin staged by invoker.
+                   No "..": Storer matches repository URLs textually. -->
+              <environmentVariables>
+                <MAVEN_OPTS>-Dmaven.repo.local=${maven.multiModuleProjectDirectory}/cocounit-maven-plugin/target/local-repo</MAVEN_OPTS>
+              </environmentVariables>
             </configuration>
           </execution>
         </executions>

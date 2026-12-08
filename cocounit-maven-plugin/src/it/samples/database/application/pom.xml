@@ -10,10 +10,6 @@
 
   <artifactId>database-test-application</artifactId>
 
-  <properties>
-    <cocounitVersion>1.2.0-SNAPSHOT</cocounitVersion> <!-- CocounitVersion -->
-  </properties>
-
   <dependencies>
     <dependency>
       <groupId>pro.cyberyon.cocounit</groupId>

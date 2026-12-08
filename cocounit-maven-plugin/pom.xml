@@ -59,6 +59,14 @@
       <version>${mavenPluginToolsVersion}</version>
       <scope>provided</scope>
     </dependency>
+
+    <!-- The scenarios of src/it read the database as any client does. -->
+    <dependency>
+      <groupId>org.xerial</groupId>
+      <artifactId>sqlite-jdbc</artifactId>
+      <version>${sqlite.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -93,6 +101,48 @@
             <id>help-goal</id>
             <goals>
               <goal>helpmojo</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- A scenario is a folder without POM: invoker runs the
+           help goal there, and its verify.groovy runs the steps. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-invoker-plugin</artifactId>
+        <configuration>
+          <localRepositoryPath>${project.build.directory}/local-repo</localRepositoryPath>
+          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+          <cloneClean>true</cloneClean>
+          <pomIncludes>
+            <pomInclude>*</pomInclude>
+          </pomIncludes>
+          <pomExcludes>
+            <pomExclude>samples</pomExclude>
+            <pomExclude>*.groovy</pomExclude>
+            <pomExclude>settings.xml</pomExclude>
+          </pomExcludes>
+          <settingsFile>src/it/settings.xml</settingsFile>
+          <goals>
+            <goal>${project.groupId}:${project.artifactId}:${project.version}:help</goal>
+          </goals>
+          <postBuildHookScript>verify</postBuildHookScript>
+          <addTestClassPath>true</addTestClassPath>
+          <writeJunitReport>true</writeJunitReport>
+          <scriptVariables>
+            <cocounitVersion>${project.version}</cocounitVersion>
+            <itDirectory>${project.basedir}/src/it</itDirectory>
+            <!-- Where invoker writes settings.xml, interpolated. -->
+            <itSettings>${project.build.directory}/it/interpolated-settings.xml</itSettings>
+          </scriptVariables>
+        </configuration>
+        <executions>
+          <execution>
+            <id>integration-test</id>
+            <goals>
+              <goal>install</goal>
+              <goal>run</goal>
             </goals>
           </execution>
         </executions>
