@@ -21,8 +21,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
@@ -179,15 +179,15 @@ public class MavenPluginIT extends AbstractSurefireIT {
         // First run.
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases);
         maven.execute();
-        Assert.assertTrue(maven.isSuccess());
+        Assertions.assertTrue(maven.isSuccess());
         int actualNumOfTests = getNumOfTests(maven.getOutput());
-        Assert.assertEquals(4, actualNumOfTests);
+        Assertions.assertEquals(4, actualNumOfTests);
         // Second run.
         maven = new MavenCmd(getTestDir(testName), phases);
         maven.execute();
-        Assert.assertTrue(maven.isSuccess());
+        Assertions.assertTrue(maven.isSuccess());
         actualNumOfTests = getNumOfTests(maven.getOutput());
-        Assert.assertEquals(0, actualNumOfTests);
+        Assertions.assertEquals(0, actualNumOfTests);
     }
 
     @Test
@@ -199,13 +199,13 @@ public class MavenPluginIT extends AbstractSurefireIT {
         MavenCmd.Phase[] phases = new MavenCmd.Phase[] { MavenCmd.Phase.CLEAN, MavenCmd.Phase.TESTCOMPILE };
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases);
         maven.execute();
-        Assert.assertTrue(maven.isSuccess());
+        Assertions.assertTrue(maven.isSuccess());
         
         phases = new MavenCmd.Phase[] { MavenCmd.Phase.TEST, MavenCmd.Phase.CLEAN, MavenCmd.Phase.TESTCOMPILE };
         String[] options = new String[] { "-Pcocounit" };
         maven = new MavenCmd(getTestDir(testName), phases, options);
         maven.execute();
-        Assert.assertTrue(maven.isSuccess());
+        Assertions.assertTrue(maven.isSuccess());
     }
 
     // Tests that parentdir can be changed but also removed when

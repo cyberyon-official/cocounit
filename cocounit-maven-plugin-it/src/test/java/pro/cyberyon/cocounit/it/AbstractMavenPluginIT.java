@@ -17,8 +17,7 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -37,9 +36,9 @@ public abstract class AbstractMavenPluginIT extends AbstractIT {
     private String executeStep(String testName, int expectedExitStatus, int expectedNumOfTests, MavenCmd.Phase[] phases, String... options) throws Exception {
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases, options);
         maven.execute();
-        Assert.assertEquals(describe(maven), expectedExitStatus, maven.getExitStatus());
+        Assertions.assertEquals(expectedExitStatus, maven.getExitStatus(), describe(maven));
         int actualNumOfTests = getNumOfTests(maven.getOutput());
-        Assert.assertEquals(describe(maven), expectedNumOfTests, actualNumOfTests);
+        Assertions.assertEquals(expectedNumOfTests, actualNumOfTests, describe(maven));
         return maven.getOutputAsString();
     }
 
@@ -81,6 +80,6 @@ public abstract class AbstractMavenPluginIT extends AbstractIT {
     protected static void assertSkipped(File projectDir, String testClass) throws Exception {
         File report = new File(projectDir, "target/cocounit-selection.txt");
         List<String> lines = Files.readAllLines(report.toPath(), StandardCharsets.UTF_8);
-        Assert.assertTrue(report + ": " + lines, lines.contains("skipped " + testClass));
+        Assertions.assertTrue(lines.contains("skipped " + testClass), report + ": " + lines);
     }
 }

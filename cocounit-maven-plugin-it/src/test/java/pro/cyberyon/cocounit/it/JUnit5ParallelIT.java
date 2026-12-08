@@ -21,8 +21,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
@@ -48,8 +48,8 @@ public class JUnit5ParallelIT extends AbstractSurefireIT {
                     new MavenCmd.Phase[] { MavenCmd.Phase.CLEAN, MavenCmd.Phase.TEST });
             maven.execute();
             String output = maven.getOutputAsString();
-            Assert.assertEquals(output, 0, maven.getExitStatus());
-            Assert.assertTrue(output, output.contains("in p.ATest"));
+            Assertions.assertEquals(0, maven.getExitStatus(), output);
+            Assertions.assertTrue(output.contains("in p.ATest"), output);
             executeCleanTestStep(TEST_NAME, 0, 0);
         } finally {
             Files.write(a.toPath(), original.getBytes(StandardCharsets.UTF_8));

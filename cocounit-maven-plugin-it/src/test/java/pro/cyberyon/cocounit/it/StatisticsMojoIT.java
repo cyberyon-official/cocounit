@@ -16,22 +16,21 @@
 
 package pro.cyberyon.cocounit.it;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.junit.Assert;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Names;
 
@@ -44,12 +43,13 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
 
     private static final String TESTS = "application/src/test/java/p/";
 
-    /** On Unix, Cocounit records nothing under /tmp. */
-    @Rule
-    public final TemporaryFolder folder = new TemporaryFolder(new File("target"));
+    /** On Unix, Cocounit records nothing under /tmp. The pom's argLine keeps it under target. */
+    @TempDir
+    Path folder;
 
-    @Before
+    @BeforeEach
     public void copyProject() throws Exception {
+        Assertions.assertTrue(folder.startsWith(Paths.get("target").toAbsolutePath()), folder.toString());
         Path sample = getTestDir("database").toPath();
         try (Stream<Path> paths = Files.walk(sample)) {
             for (Path path : paths.collect(Collectors.toList())) {
@@ -64,7 +64,7 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
     @Test
     public void theMostCostlyClassesComeFirst() throws Exception {
         write(TESTS + "CTest.java", read(TESTS + "ATest.java").replace("ATest", "CTest"));
-        Assert.assertEquals(4, getNumOfTests(maven("", "test")));
+        Assertions.assertEquals(4, getNumOfTests(maven("", "test")));
         git("init", "-q", "-b", "main");
         commit("application");
         git("config", "log.showRoot", "false");
@@ -81,13 +81,13 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
 
         List<String> expected = Arrays.asList(
                 "3 p.Shared", "1 p.ATest", "1 p.BTest", "1 p.CTest", "1 p.DriverTest");
-        Assert.assertEquals(expected, classes.subList(0, 5));
-        Assert.assertEquals(expected, classes.subList(5, 10));
-        Assert.assertTrue(classes.toString(), classes.contains("p.CTest: p.CTest"));
-        Assert.assertArrayEquals(recorded, Files.readAllBytes(database));
-        Assert.assertArrayEquals(new String[] { "cocounit.db" }, database.getParent().toFile().list());
+        Assertions.assertEquals(expected, classes.subList(0, 5));
+        Assertions.assertEquals(expected, classes.subList(5, 10));
+        Assertions.assertTrue(classes.contains("p.CTest: p.CTest"), classes.toString());
+        Assertions.assertArrayEquals(recorded, Files.readAllBytes(database));
+        Assertions.assertArrayEquals(new String[] { "cocounit.db" }, database.getParent().toFile().list());
         write(SHARED, read(SHARED).replace("return 1;", "return 2;"));
-        Assert.assertEquals(3, getNumOfTests(maven("", "test")));
+        Assertions.assertEquals(3, getNumOfTests(maven("", "test")));
     }
 
     @Test
@@ -113,19 +113,19 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
         git("commit", "-q", "-m", "change");
 
         List<String> commit = statistics("-Dcocounit.commit=main~1");
-        Assert.assertTrue(commit.toString(), commit.contains("p.Helper: p.ATest, p.BTest"));
-        Assert.assertTrue(commit.toString(), commit.contains("p.Shared: p.ATest, p.BTest"));
-        Assert.assertTrue(commit.toString(), commit.contains("p.Old: none"));
+        Assertions.assertTrue(commit.contains("p.Helper: p.ATest, p.BTest"), commit.toString());
+        Assertions.assertTrue(commit.contains("p.Shared: p.ATest, p.BTest"), commit.toString());
+        Assertions.assertTrue(commit.contains("p.Old: none"), commit.toString());
 
         List<String> text = statistics("-Dcocounit.commit=main");
-        Assert.assertTrue(text.toString(), text.stream().noneMatch(line -> line.contains(": ")));
+        Assertions.assertTrue(text.stream().noneMatch(line -> line.contains(": ")), text.toString());
 
         List<String> branch = statistics("-Dcocounit.branch=feature");
-        Assert.assertEquals(Arrays.asList("p.CTest: none", "p.Old: none"),
+        Assertions.assertEquals(Arrays.asList("p.CTest: none", "p.Old: none"),
                 branch.stream().filter(line -> line.contains(": ")).collect(Collectors.toList()));
-        Assert.assertTrue(branch.toString(), branch.stream().noneMatch(line -> line.contains("itself")));
+        Assertions.assertTrue(branch.stream().noneMatch(line -> line.contains("itself")), branch.toString());
         // Only the first list, read from the database, has it.
-        Assert.assertEquals(text.toString(), 1, text.stream().filter(line -> line.endsWith(" p.Old")).count());
+        Assertions.assertEquals(1, text.stream().filter(line -> line.endsWith(" p.Old")).count(), text.toString());
     }
 
     @Test
@@ -135,36 +135,38 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
 
         List<String> classes = statistics();
 
-        Assert.assertTrue(classes.toString(), classes.contains("2 p.Shared"));
-        Assert.assertTrue(classes.toString(), classes.stream().noneMatch(line -> line.contains("org.junit")));
+        Assertions.assertTrue(classes.contains("2 p.Shared"), classes.toString());
+        Assertions.assertTrue(classes.stream().noneMatch(line -> line.contains("org.junit")), classes.toString());
     }
 
     @Test
     public void whatIsMissingIsSaid() throws Exception {
         String[] before = maven("", STATISTICS);
-        Assert.assertTrue(String.join("\n", before),
-                Arrays.stream(before).anyMatch(line -> line.contains("run the tests first")));
+        Assertions.assertTrue(Arrays.stream(before).anyMatch(line -> line.contains("run the tests first")),
+                String.join("\n", before));
 
         write(".git", "gitdir: none");
         maven("", "test");
         String[] withoutGit = maven("", STATISTICS);
-        Assert.assertEquals(Arrays.asList("2 p.Shared", "1 p.ATest", "1 p.BTest", "1 p.DriverTest"), statistics());
-        Assert.assertTrue(String.join("\n", withoutGit), Arrays.stream(withoutGit)
-                .anyMatch(line -> line.matches(".*Cocounit cannot read Git, .*fatal: .*")));
+        Assertions.assertEquals(Arrays.asList("2 p.Shared", "1 p.ATest", "1 p.BTest", "1 p.DriverTest"), statistics());
+        Assertions.assertTrue(Arrays.stream(withoutGit)
+                .anyMatch(line -> line.matches(".*Cocounit cannot read Git, .*fatal: .*")),
+                String.join("\n", withoutGit));
 
         Files.delete(path(".git"));
         git("init", "-q", "-b", "main");
         commit(SHARED);
         String[] option = maven("", "-Dcocounit.commit=--output=stolen", STATISTICS);
-        Assert.assertTrue(String.join("\n", option), Arrays.stream(option)
-                .anyMatch(line -> line.contains("WARNING") && line.contains("Cocounit cannot read Git, ")));
-        Assert.assertFalse(Files.exists(path("stolen")));
+        Assertions.assertTrue(Arrays.stream(option)
+                .anyMatch(line -> line.contains("WARNING") && line.contains("Cocounit cannot read Git, ")),
+                String.join("\n", option));
+        Assertions.assertFalse(Files.exists(path("stolen")));
     }
 
     // INTERNAL
 
     private Path path(String name) {
-        return folder.getRoot().toPath().resolve(name);
+        return folder.resolve(name);
     }
 
     private String read(String name) throws IOException {
@@ -180,7 +182,7 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
     private String[] maven(String directory, String... arguments) {
         MavenCmd maven = new MavenCmd(path(directory).toFile(), new MavenCmd.Phase[0], arguments);
         maven.execute();
-        Assert.assertEquals(String.join("\n", maven.getOutput()), 0, maven.getExitStatus());
+        Assertions.assertEquals(0, maven.getExitStatus(), String.join("\n", maven.getOutput()));
         return maven.getOutput();
     }
 
@@ -203,7 +205,7 @@ public class StatisticsMojoIT extends AbstractSurefireIT {
         List<String> command = new ArrayList<String>(Arrays.asList(
                 "git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"));
         command.addAll(Arrays.asList(arguments));
-        Process process = new ProcessBuilder(command).directory(folder.getRoot()).inheritIO().start();
-        Assert.assertEquals(command.toString(), 0, process.waitFor());
+        Process process = new ProcessBuilder(command).directory(folder.toFile()).inheritIO().start();
+        Assertions.assertEquals(0, process.waitFor(), command.toString());
     }
 }

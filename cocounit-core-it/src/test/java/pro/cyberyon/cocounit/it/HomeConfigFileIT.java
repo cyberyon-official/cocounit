@@ -19,12 +19,11 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import org.junit.AfterClass;
-import org.junit.Assert;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
 
@@ -32,22 +31,22 @@ public class HomeConfigFileIT extends AbstractJUnitIT {
 
     private static final String CONTENT = "force.all=true\n";
 
-    @ClassRule
-    public static final TemporaryFolder HOME = new TemporaryFolder();
+    @TempDir
+    static File sHome;
 
     private static String sUserHome;
 
     private static File sConfigFile;
 
-    @BeforeClass
+    @BeforeAll
     public static void createHome() throws Exception {
         sUserHome = System.getProperty("user.home");
-        sConfigFile = HOME.newFile(".cocounitrc");
+        sConfigFile = new File(sHome, ".cocounitrc");
         Files.write(sConfigFile.toPath(), CONTENT.getBytes(StandardCharsets.UTF_8));
-        System.setProperty("user.home", HOME.getRoot().getPath());
+        System.setProperty("user.home", sHome.getPath());
     }
 
-    @AfterClass
+    @AfterAll
     public static void restoreHome() {
         System.setProperty("user.home", sUserHome);
     }
@@ -56,7 +55,7 @@ public class HomeConfigFileIT extends AbstractJUnitIT {
     public void testFileInHomeIsIgnoredAndKept() throws Exception {
         Config.FORCE_ALL_V = false;
         Config.loadConfig("", true);
-        Assert.assertFalse(Config.FORCE_ALL_V);
-        Assert.assertEquals(CONTENT, new String(Files.readAllBytes(sConfigFile.toPath()), StandardCharsets.UTF_8));
+        Assertions.assertFalse(Config.FORCE_ALL_V);
+        Assertions.assertEquals(CONTENT, new String(Files.readAllBytes(sConfigFile.toPath()), StandardCharsets.UTF_8));
     }
 }

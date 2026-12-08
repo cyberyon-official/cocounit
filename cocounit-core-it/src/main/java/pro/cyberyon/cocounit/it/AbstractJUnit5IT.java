@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.junit.Assert;
+import org.junit.jupiter.api.Assertions;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
@@ -59,7 +59,7 @@ public abstract class AbstractJUnit5IT extends AbstractIT {
      */
     protected void javacJUnit5(String testName, int expectedNumOfTests, String testClass, String... codeUnderTest) throws Exception {
         String consoleJar = CocounitPaths.getJUnitPlatformConsoleJarPath();
-        Assert.assertNotNull("JUnit Platform console launcher not found on the classpath", consoleJar);
+        Assertions.assertNotNull(consoleJar, "JUnit Platform console launcher not found on the classpath");
 
         File testdir = getTestDir(testName);
         String[] classpath = new String[] { consoleJar, "." };
@@ -67,17 +67,17 @@ public abstract class AbstractJUnit5IT extends AbstractIT {
         files.add(testClass);
         JavacCmd javac = new JavacCmd(testdir, classpath, files.toArray(new String[0]));
         javac.execute();
-        Assert.assertTrue("Unsuccessful compilation: " +
-                          javac.getCommandAsString() + " | " +
-                          javac.getOutputAsString(),
-                          javac.isSuccess());
+        Assertions.assertTrue(javac.isSuccess(),
+                              "Unsuccessful compilation: " +
+                              javac.getCommandAsString() + " | " +
+                              javac.getOutputAsString());
 
         JUnit5ConsoleCmd junit = new JUnit5ConsoleCmd(testdir, classpath, testClass.replace(".java", ""), Config.AgentMode.JUNIT, "");
         junit.execute();
-        Assert.assertTrue("Unsuccessful JUnit run: " +
-                          junit.getCommandAsString() + " | " +
-                          junit.getOutputAsString(),
-                          junit.isSuccess());
-        Assert.assertEquals(junit.getOutputAsString(), expectedNumOfTests, getNumOfTests(junit.getOutput()));
+        Assertions.assertTrue(junit.isSuccess(),
+                              "Unsuccessful JUnit run: " +
+                              junit.getCommandAsString() + " | " +
+                              junit.getOutputAsString());
+        Assertions.assertEquals(expectedNumOfTests, getNumOfTests(junit.getOutput()), junit.getOutputAsString());
     }
 }

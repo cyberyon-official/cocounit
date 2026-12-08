@@ -17,8 +17,7 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;

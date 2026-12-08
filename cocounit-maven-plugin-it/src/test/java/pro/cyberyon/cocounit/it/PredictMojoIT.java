@@ -17,8 +17,8 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
@@ -54,9 +54,9 @@ public class PredictMojoIT extends AbstractSurefireIT {
         MavenCmd.Phase[] phases = new MavenCmd.Phase[] { MavenCmd.Phase.COCOUNITPREDICT };
         MavenCmd maven = new MavenCmd(getTestDir(testName), phases, options);
         maven.execute();
-        Assert.assertEquals(expectedExitStatus, maven.getExitStatus());
+        Assertions.assertEquals(expectedExitStatus, maven.getExitStatus());
         int actualNumOfNonAffectedClasses = getNumOfNonAffectedClasses(maven.getOutput());
-        Assert.assertEquals(expectedNumOfNonAffectedClasses, actualNumOfNonAffectedClasses);
+        Assertions.assertEquals(expectedNumOfNonAffectedClasses, actualNumOfNonAffectedClasses);
     }
 
     /**
