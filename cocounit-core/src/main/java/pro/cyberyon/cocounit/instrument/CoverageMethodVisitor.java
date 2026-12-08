@@ -19,8 +19,10 @@ package pro.cyberyon.cocounit.instrument;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -83,6 +85,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** Constants pushed since that read, minus additions */
     private int mCounterConstants;
 
+    /** Static arrays, collections and atomics read: owner and name */
+    private final Set<Map.Entry<String, String>> mHolderFields;
+
     /** Start of the surrounded code, or null */
     private Label mComputingStart;
 
@@ -98,7 +103,13 @@ public final class CoverageMethodVisitor extends MethodVisitor {
      * replaced invocation would fail with NoSuchMethodError.
      */
     private static final Set<String> sReflectionMonitorMethods = collectReflectionMonitorMethods();
-    
+
+    /** Name prefixes of the java.util methods that store a value */
+    private static final String[] MUTATOR_PREFIXES = { "add", "offer", "push", "put", "set", "compute", "merge",
+            "replace", "lazySet", "compareAnd", "weakCompare", "getAnd", "increment", "decrement", "accumulate",
+            "update", "insert", "transfer", "tryTransfer", "fill", "copy", "parallel", "load", "drain", "toArray",
+            "and", "or", "xor" };
+
     /**
      * Constructor.
      *
@@ -119,6 +130,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         this.mMethodDesc = methodDesc;
         this.mClassVersion = classVersion;
         this.mSeenClasses = new HashSet<String>();
+        this.mHolderFields = new LinkedHashSet<Map.Entry<String, String>>();
     }
 
     // METHOD VISITOR INTERFACE
@@ -161,6 +173,10 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     @Override
     public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean itf) {
         mCounterField = null;
+        if (owner.equals("java/lang/reflect/Field") && name.startsWith("set")
+                && !name.equals("setAccessible")) {
+            insertStoredFieldInvocation(desc);
+        }
         if (opcode == Opcodes.INVOKEINTERFACE) {
             // Instrument invocation to interface (to ensure that we collect
             // annotations).
@@ -183,6 +199,10 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             }
             mv.visitMethodInsn(opcode, owner, name, desc, itf);
         }
+        // After the call: computeIfAbsent and updateAndGet compute the value inside.
+        if (isMutator(owner, name)) {
+            insertStoredInvocations();
+        }
     }
 
     @Override
@@ -195,6 +215,11 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         if (opcode == Opcodes.PUTSTATIC && !isCounter) {
             insertWrittenInvocation(owner, name, desc);
         } else if (opcode == Opcodes.GETSTATIC) {
+            // A `$` name is compiler-made: $VALUES, $SwitchMap$, $jacocoData.
+            if ((desc.startsWith("[") || desc.startsWith("Ljava/util/")) && !name.contains("$")
+                    && !Types.isIgnorableInternalName(owner)) {
+                mHolderFields.add(new AbstractMap.SimpleImmutableEntry<String, String>(owner, name));
+            }
             String className = Types.descToInternalName(desc);
             // Collect declaring class.
             if (!Types.isPrimitiveDesc(desc) && !Types.isIgnorableBinName(className)) {
@@ -221,6 +246,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         }
         if (mComputingStart != null && opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
             insertStopInvocation();
+        }
+        if (opcode >= Opcodes.IASTORE && opcode <= Opcodes.SASTORE) {
+            insertStoredInvocations();
         }
         mv.visitInsn(opcode);
     }
@@ -332,15 +360,8 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     }
 
     private void insertWrittenInvocation(String owner, String name, String desc) {
-        boolean isDeclared = isDeclaredField(owner, name);
-        if (isDeclared) {
-            // The compiler and JaCoCo write synthetic fields.
-            if (isStaticBlock() || (mDeclaredFields.get(name) & Opcodes.ACC_SYNTHETIC) != 0) {
-                return;
-            }
-            if ((mAccess & Opcodes.ACC_STATIC) != 0 && mMethodDesc.startsWith("()")) {
-                mComputingMethods.add(mMethodName + mMethodDesc);
-            }
+        if (!registerLinkingWrite(owner, name)) {
+            return;
         }
         if (desc.equals("Ljava/lang/instrument/Instrumentation;")) {
             mv.visitInsn(Opcodes.DUP);
@@ -351,8 +372,67 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         }
         mv.visitLdcInsn(Type.getObjectType(owner));
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                isDeclared ? Instr.COVERAGE_MONITOR_WRITTEN_MNAME : Instr.COVERAGE_MONITOR_WRITTEN_HIERARCHY_MNAME,
+                isDeclaredField(owner, name) ? Instr.COVERAGE_MONITOR_WRITTEN_MNAME
+                        : Instr.COVERAGE_MONITOR_WRITTEN_HIERARCHY_MNAME,
                 Instr.CLASS_V_DESC, false);
+    }
+
+    /** Store into the static containers this method read; it cannot tell which one. */
+    private void insertStoredInvocations() {
+        for (Map.Entry<String, String> field : mHolderFields) {
+            if (registerLinkingWrite(field.getKey(), field.getValue())) {
+                mv.visitLdcInsn(Type.getObjectType(field.getKey()));
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                        Instr.COVERAGE_MONITOR_STORED_MNAME, Instr.CLASS_V_DESC, false);
+            }
+        }
+    }
+
+    /** Hands a copy of the Field below the stored value to the monitor. */
+    private void insertStoredFieldInvocation(String desc) {
+        // Stack: field, object, value.
+        if (Type.getArgumentTypes(desc)[1].getSize() == 1) {
+            mv.visitInsn(Opcodes.DUP2_X1);
+            mv.visitInsn(Opcodes.POP2);
+            mv.visitInsn(Opcodes.DUP_X2);
+        } else {
+            mv.visitInsn(Opcodes.DUP2_X2);
+            mv.visitInsn(Opcodes.POP2);
+            mv.visitInsn(Opcodes.DUP2_X2);
+            mv.visitInsn(Opcodes.POP);
+        }
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                Instr.COVERAGE_MONITOR_STORED_FIELD_MNAME, Instr.FIELD_V_DESC, false);
+    }
+
+    /** Registers a computing method; false for the writes that link nothing. */
+    private boolean registerLinkingWrite(String owner, String name) {
+        if (isDeclaredField(owner, name)) {
+            // The compiler and JaCoCo write synthetic fields.
+            if (isStaticBlock() || (mDeclaredFields.get(name) & Opcodes.ACC_SYNTHETIC) != 0) {
+                return false;
+            }
+            if ((mAccess & Opcodes.ACC_STATIC) != 0 && mMethodDesc.startsWith("()")) {
+                mComputingMethods.add(mMethodName + mMethodDesc);
+            }
+        }
+        return true;
+    }
+
+    /** A java.util call that stores a value, or System.arraycopy. */
+    private static boolean isMutator(String owner, String name) {
+        if (owner.equals(Instr.SYSTEM_CLASS_INTERNAL_NAME)) {
+            return name.equals("arraycopy");
+        }
+        if (!owner.startsWith("java/util/")) {
+            return false;
+        }
+        for (String prefix : MUTATOR_PREFIXES) {
+            if (name.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isDeclaredField(String owner, String name) {
