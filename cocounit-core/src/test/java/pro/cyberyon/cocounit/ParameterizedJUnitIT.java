@@ -15,11 +15,9 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import org.junit.jupiter.api.Test;
-
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 public class ParameterizedJUnitIT extends AbstractJUnitIT {
 

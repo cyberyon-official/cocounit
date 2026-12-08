@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -25,9 +25,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Assertions;
-
-import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 /**
  * Integration tests that compile and run JUnit 5 (Jupiter) tests with

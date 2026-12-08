@@ -14,11 +14,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import org.junit.jupiter.api.Test;
-
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 /**
  * JUnit Platform suites (@Suite): the test classes of the suite are

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit.data;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -29,9 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.data.DependencyAnalyzer;
-import pro.cyberyon.cocounit.data.RegData;
-import pro.cyberyon.cocounit.data.Storer;
 
 public class StorerIT {
 

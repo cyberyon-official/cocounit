@@ -15,9 +15,8 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
-import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;
 

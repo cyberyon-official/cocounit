@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +24,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import pro.cyberyon.cocounit.Config;
 
 public class HomeConfigFileIT extends AbstractJUnitIT {
 

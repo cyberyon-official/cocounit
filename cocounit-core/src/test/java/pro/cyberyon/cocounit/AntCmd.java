@@ -15,14 +15,12 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.io.File;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
-
-import pro.cyberyon.cocounit.Names;
 
 public class AntCmd extends AbstractCmd {
 

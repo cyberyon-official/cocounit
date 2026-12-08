@@ -15,16 +15,13 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
 
 import java.io.File;
-
-import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 public class JUnitCmd extends JavaCmd {
 

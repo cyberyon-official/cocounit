@@ -13,11 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import org.junit.jupiter.api.Test;
-
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 /**
  * A static field read through a class that does not declare it

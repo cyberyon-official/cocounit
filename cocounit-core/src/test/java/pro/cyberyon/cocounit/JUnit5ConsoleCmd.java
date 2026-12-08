@@ -15,14 +15,12 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-
-import pro.cyberyon.cocounit.Config;
 
 /**
  * Runs the given test class with the JUnit Platform console launcher

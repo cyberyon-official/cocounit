@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.io.File;
 import java.io.IOException;

@@ -15,11 +15,9 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import org.junit.jupiter.api.Assertions;
-
-import pro.cyberyon.cocounit.Config;
 
 import java.io.File;
 import java.util.regex.Matcher;

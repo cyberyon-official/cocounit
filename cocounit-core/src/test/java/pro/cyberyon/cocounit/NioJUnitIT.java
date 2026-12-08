@@ -15,16 +15,13 @@
  * limitations under the License.
  */
 
-package pro.cyberyon.cocounit.it;
+package pro.cyberyon.cocounit;
 
 import java.util.Set;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
-
-import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.it.util.CocounitPaths;
 
 public class NioJUnitIT extends AbstractJUnitIT {
 
