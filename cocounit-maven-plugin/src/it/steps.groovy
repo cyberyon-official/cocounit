@@ -3,8 +3,9 @@
 import java.nio.file.Files
 import java.util.regex.Pattern
 
-JAVA_24_OR_LATER = !System.getProperty('java.specification.version').startsWith('1.') &&
-        Integer.parseInt(System.getProperty('java.specification.version')) >= 24
+JAVA_MAJOR = Integer.parseInt(System.getProperty('java.specification.version').replaceFirst('^1\\.', ''))
+
+JAVA_24_OR_LATER = JAVA_MAJOR >= 24
 
 // Surefire already sets "-ea".
 ARG_LINE = '-DargLine=' + (JAVA_24_OR_LATER ? '--enable-native-access=ALL-UNNAMED' : '-ea')
@@ -22,7 +23,8 @@ sample = { String name ->
     target.toFile()
 }
 
-step = { File project, int exitStatus, int tests, String... arguments ->
+// A null `tests` checks no count.
+step = { File project, int exitStatus, Integer tests, String... arguments ->
     stepCount++
     def mvn = System.getProperty('maven.home') + '/bin/mvn' +
             (System.getProperty('os.name').toLowerCase(Locale.ROOT).startsWith('windows') ? '.cmd' : '')
@@ -38,9 +40,10 @@ step = { File project, int exitStatus, int tests, String... arguments ->
             run += Integer.parseInt(matcher.group(1))
         }
     }
-    if (process.exitValue() != exitStatus || run != tests) {
-        throw new AssertionError("Step $stepCount: exit status ${process.exitValue()} (expected $exitStatus), " +
-                "$run tests run (expected $tests)\n" + command.join(' ') + '\n' +
+    if (process.exitValue() != exitStatus || (tests != null && run != tests)) {
+        def count = tests == null ? '' : ", $run tests run (expected $tests)"
+        throw new AssertionError("Step $stepCount: exit status ${process.exitValue()} (expected $exitStatus)$count\n" +
+                command.join(' ') + '\n' +
                 lines.subList(Math.max(0, lines.size() - 150), lines.size()).join('\n'))
     }
     lines.join('\n') + '\n'
@@ -71,4 +74,115 @@ assertNoWarning = { String output ->
     def testOutput = output.substring(output.indexOf('T E S T S'))
     assert !testOutput.contains('WARN'): testOutput
     assert !testOutput.contains('sqlite'): testOutput
+}
+
+// Plugin and static-value scenarios.
+assertSkipped = { File project, String testClass ->
+    def lines = new File(project, 'target/cocounit-selection.txt').readLines('UTF-8')
+    assert lines.contains('skipped ' + testClass): lines
+}
+
+// Preparation scenarios: each call starts from a fresh copy.
+checkRerun = { String tests, int all, String path, String before, String after, int rerun,
+        String... moreOptions ->
+    def project = sample('junit5-extension')
+    String[] arguments = ['-Dtest=' + tests, '-Dsurefire.failIfNoSpecifiedTests=false',
+            '-Dsurefire.runOrder=alphabetical'] + moreOptions.toList() + ['clean', 'test']
+    def file = new File(project, path)
+    step(project, 0, all, arguments)
+    step(project, 0, 0, arguments)
+    file.setText(file.getText('UTF-8').replace(before, after), 'UTF-8')
+    step(project, 0, rerun, arguments)
+    step(project, 0, 0, arguments)
+    project.deleteDir()
+}
+
+checkFieldAdded = { String tests, String changed, int rerun, String... options ->
+    def declaration = 'class ' + changed + ' {'
+    checkRerun(tests, 2, 'src/test/java/p/' + changed + '.java', declaration, declaration + ' int added;', rerun,
+            options)
+}
+
+// Static-value scenarios: runs the tests with the changed D.v().
+checkOnlyUnrelatedTestIsSkipped = { File project, int tests, String... options ->
+    String[] arguments = options.toList() + ['-DmainSources=src/changed/java', 'clean', 'test']
+    step(project, 1, tests - 1, arguments)
+    assertSkipped(project, 'p.UnrelatedTest')
+}
+
+// Mockito scenarios: each edit changes the bytecode, Mockito 5 needs Java 11.
+checkMocksAndSelection = { String... options ->
+    def project = sample('junit5-mockito')
+    String[] arguments = ['-DmockitoVersion=' + (JAVA_MAJOR == 8 ? '4.11.0' : '5.23.0')] + options.toList() +
+            ['clean', 'test']
+    def edit = { String name, String before, String after ->
+        def file = new File(project, 'src/main/java/p/' + name + '.java')
+        file.setText(file.getText('UTF-8').replace(before, after), 'UTF-8')
+    }
+    step(project, 0, 8, arguments)
+    step(project, 0, 0, arguments)
+    // Mocked final class: MockTest.
+    edit('Greeter', '"Hello "', '"Hello, "')
+    step(project, 0, 1, arguments)
+    // Mocked static method: StaticMockTest.
+    edit('Clock', 'return 12;', 'return Integer.parseInt("12");')
+    step(project, 0, 1, arguments)
+    // Spied class: SpyTest.
+    edit('Counter', 'return ++count;', 'count++;\n        return count;')
+    step(project, 0, 1, arguments)
+    // Not mocked: OtherTest.
+    edit('Other', 'return 1;', 'return Integer.parseInt("1");')
+    step(project, 0, 1, arguments)
+    edit('Calculator', 'return x * 2;', 'return x + x;')
+    step(project, 0, 2, arguments)
+    edit('Base', 'return x + 1;', 'return Integer.sum(x, 1);')
+    step(project, 0, 2, arguments)
+    edit('Ticker', 'return 7;', 'return Integer.parseInt("7");')
+    step(project, 0, 2, arguments)
+    step(project, 0, 0, arguments)
+}
+
+// Surefire selection scenarios.
+checkSelectsAffectedClasses = { String... options ->
+    def project = sample('junit5-jupiter')
+    String[] arguments = options.toList() + ['clean', 'test']
+    def a = new File(project, 'src/main/java/p/A.java')
+    def original = a.getText('UTF-8')
+    def assertSelection = { String... expected ->
+        def report = new File(project, 'target/cocounit-selection.txt')
+        assert report.exists(): "Missing $report"
+        def entries = report.readLines('UTF-8').findAll { !it.startsWith('#') && !it.trim().isEmpty() }
+        assert entries == expected.toList()
+    }
+    step(project, 0, 5, arguments)
+    assertSelection()
+    step(project, 0, 0, arguments)
+    assertSelection('skipped p.ATest', 'skipped p.BTest')
+    a.setText(original.replace('return 1;', 'return 2;'), 'UTF-8')
+    step(project, 0, 3, arguments)
+    assertSelection('affected p.ATest', 'skipped p.BTest')
+    step(project, 0, 0, arguments)
+    a.setText(original, 'UTF-8')
+    step(project, 0, 3, arguments)
+}
+
+// Statistics scenarios.
+STATISTICS = 'pro.cyberyon.cocounit:cocounit-maven-plugin:' + cocounitVersion + ':statistics'
+
+git = { File project, String... arguments ->
+    def command = ['git', '-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c',
+            'commit.gpgsign=false'] + arguments.toList()
+    assert new ProcessBuilder(command).directory(project).inheritIO().start().waitFor() == 0: command
+}
+
+commit = { File project, String path ->
+    git(project, 'add', '-A', path)
+    git(project, 'commit', '-q', '-m', 'change')
+}
+
+statistics = { File project, String... options ->
+    String[] arguments = options.toList() + [STATISTICS]
+    step(project, 0, null, arguments).readLines()
+            .findAll { it ==~ /\[INFO\] (\d+ [\w.]+|[\w.]+: .*)/ }
+            .collect { it.substring('[INFO] '.length()) }
 }

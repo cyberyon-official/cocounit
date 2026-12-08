@@ -31,7 +31,7 @@ the local Maven repository and running Maven twice on a sample project.
 ## Slot
 
 - Disk threshold (GB): 20
-- Test clone sweep command: `-` (the invoker scenarios run their sample copies in `cocounit-maven-plugin/target/it/`, the Maven plugin ITs theirs in `cocounit-maven-plugin-it/target/test-classes/`, both removed by `./mvnw clean`)
+- Test clone sweep command: `-` (the invoker scenarios run their sample copies in `cocounit-maven-plugin/target/it/`, removed by `./mvnw clean`)
 - Test clone pattern: none
 - Stale-schema signal (regex on the gate output): none
 - Slot database recreation: none
@@ -50,7 +50,7 @@ it. The end-to-end tests read the plugin from the worktree's own
 ## QA stack
 
 - Database preparation: none
-- Versioned seed recipe: the sample projects in `cocounit-maven-plugin/src/it/samples/<name>/` and `cocounit-maven-plugin-it/src/test/resources/<name>/` (each has a `README.txt` saying what it checks). Default: `junit5-jupiter` (`ATest` depends on `A`, `BTest` on `B`). A sample's POM reads the plugin version from `-DcocounitVersion=<version>` (the root `pom.xml` version).
+- Versioned seed recipe: the sample projects in `cocounit-maven-plugin/src/it/samples/<name>/` (each has a `README.txt` saying what it checks). Default: `junit5-jupiter` (`ATest` depends on `A`, `BTest` on `B`). A sample's POM reads the plugin version from `-DcocounitVersion=<version>` (the root `pom.xml` version).
 - Launch:
   1. Build and install the plugin: `./mvnw -B -ntp install` from the repo root (runs every test; about the length of a CI job).
   2. Copy the sample project out of the tree: `cp -r cocounit-maven-plugin/src/it/samples/junit5-jupiter <scratch>/qa-<s>`.
@@ -71,19 +71,13 @@ The probes that show selection works, on the copied project:
 4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `<repo>/mvnw cocounit:clean` removes `.cocounit/`, so the next run executes everything.
 
 For a probe on another stack (JUnit 4, Failsafe, Mockito, parallel,
-modules, method selection), use the matching sample project; its
-`*IT.java` in `cocounit-maven-plugin-it/src/test/java`, or the
-`verify.groovy` of a scenario in `cocounit-maven-plugin/src/it`, gives
+modules, method selection), use the matching sample project; the
+`verify.groovy` of a scenario in `cocounit-maven-plugin/src/it` gives
 the expected number of tests run at each step.
 
 A single invoker scenario (its folder name under `cocounit-maven-plugin/src/it`):
 `./mvnw -B -ntp -pl cocounit-maven-plugin -am verify -Dinvoker.test=<scenario>`.
 Its result is in `cocounit-maven-plugin/target/invoker-reports/`.
-
-A single IT, after one `verify` of the plugin module, which stages the
-plugin in `cocounit-maven-plugin/target/local-repo` where the ITs' child
-builds read it:
-`./mvnw -B -ntp -pl cocounit-maven-plugin-it verify -Dtest=<Name>IT`.
 
 ## Stop
 
