@@ -295,7 +295,7 @@ selected per class.
 | Module | Description |
 | ------ | ----------- |
 | `cocounit-core` | Agent, instrumentation, dependency storage, and JUnit integrations (the jar is also the Java agent). |
-| `cocounit-maven-plugin` | Maven plugin (`cocounit:select`, ...). |
+| `cocounit-maven-plugin` | Maven plugin (`cocounit:select`, ...); its end-to-end scenarios are invoker projects in `src/it`. |
 | `cocounit-core-it` | Integration tests of the core (runs JUnit directly with the agent). |
 | `cocounit-maven-plugin-it` | Integration tests of the Maven plugin (runs Maven on test projects). |
 

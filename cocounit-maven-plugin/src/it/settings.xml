@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Searched before Central. No snapshots: cocounit stays in local-repo. -->
+<settings>
+  <profiles>
+    <profile>
+      <id>outer-repository</id>
+      <repositories>
+        <repository>
+          <id>outer-repository</id>
+          <url>@localRepositoryUrl@</url>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>outer-repository</id>
+          <url>@localRepositoryUrl@</url>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>outer-repository</activeProfile>
+  </activeProfiles>
+</settings>

@@ -4,8 +4,9 @@ import unittest
 
 from _repo import assert_listed_exactly, counted_sites
 
-# The sample projects under src/test/resources keep their own JUnit.
-PROJECT_TESTS = ["cocounit-*/src/test/java/**/*.java", "cocounit-core-it/src/main/java/**/*.java"]
+# The sample projects (src/test/resources, src/it/samples) keep their own JUnit.
+PROJECT_TESTS = ["cocounit-*/src/test/java/**/*.java", "cocounit-core-it/src/main/java/**/*.java",
+                 "cocounit-*/src/it/*.groovy", "cocounit-*/src/it/*/*.groovy"]
 JUNIT4_IMPORT = re.compile(r"^import\s+(static\s+)?(org\.junit\.(?!jupiter\.|platform\.)|junit\.)", re.M)
 
 
