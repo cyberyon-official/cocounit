@@ -62,7 +62,6 @@
   <modules>
     <module>cocounit-maven-plugin</module>
     <module>cocounit-core</module>
-    <module>cocounit-core-it</module>
   </modules>
 
   <properties>
@@ -85,6 +84,12 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.4</version>
+        </plugin>
+        <!-- Runs the core's integration tests against the jar it packages. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-failsafe-plugin</artifactId>
           <version>3.5.4</version>
         </plugin>
         <!-- Runs the plugin's end-to-end tests in its own module. -->
@@ -138,11 +143,6 @@
             <artifactId>central-publishing-maven-plugin</artifactId>
             <version>0.12.0</version>
             <extensions>true</extensions>
-            <configuration>
-              <excludeArtifacts>
-                <artifact>cocounit-core-it</artifact>
-              </excludeArtifacts>
-            </configuration>
           </plugin>
 
           <!-- Central requires a javadoc jar; no API docs are published -->
