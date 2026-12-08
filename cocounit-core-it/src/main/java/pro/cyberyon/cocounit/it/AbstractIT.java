@@ -17,8 +17,6 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
-
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;

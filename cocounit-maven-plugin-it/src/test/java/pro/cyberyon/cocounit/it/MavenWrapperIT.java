@@ -16,8 +16,8 @@
 
 package pro.cyberyon.cocounit.it;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -46,8 +46,8 @@ public class MavenWrapperIT {
         maven.execute();
 
         String message = maven.getExceptionMessage() + "\n" + Arrays.toString(maven.getOutput());
-        Assert.assertEquals(message, 0, maven.getExitStatus());
-        Assert.assertTrue("pinned " + version, version.startsWith("3.9."));
-        Assert.assertTrue(message, message.contains("Apache Maven " + version));
+        Assertions.assertEquals(0, maven.getExitStatus(), message);
+        Assertions.assertTrue(version.startsWith("3.9."), "pinned " + version);
+        Assertions.assertTrue(message.contains("Apache Maven " + version), message);
     }
 }

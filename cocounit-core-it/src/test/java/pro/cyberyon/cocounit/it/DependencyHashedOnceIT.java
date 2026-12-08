@@ -17,13 +17,13 @@ package pro.cyberyon.cocounit.it;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.Assert;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.hash.Hasher;
@@ -36,14 +36,14 @@ public class DependencyHashedOnceIT {
 
     private static final int NUM_OF_DEPENDENCIES = 2000;
 
-    @Rule
-    public TemporaryFolder folder = new TemporaryFolder();
+    @TempDir
+    Path folder;
 
     @Test
     public void dependenciesSharedByTestClassesAreReadOnce() throws Exception {
         List<File> dependencies = new ArrayList<File>();
         for (int i = 0; i < NUM_OF_DEPENDENCIES; i++) {
-            dependencies.add(folder.newFile("dependency" + i + ".txt"));
+            dependencies.add(Files.createFile(folder.resolve("dependency" + i + ".txt")).toFile());
         }
         Hasher hasher = Config.createHasher();
 
@@ -53,7 +53,7 @@ public class DependencyHashedOnceIT {
             Files.write(dependency.toPath(), new byte[] { 1 });
         }
 
-        Assert.assertEquals(first, hashAll(hasher, dependencies));
+        Assertions.assertEquals(first, hashAll(hasher, dependencies));
     }
 
     private static List<String> hashAll(Hasher hasher, List<File> files) throws Exception {

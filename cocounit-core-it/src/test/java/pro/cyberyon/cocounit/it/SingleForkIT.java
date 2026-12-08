@@ -20,8 +20,8 @@ package pro.cyberyon.cocounit.it;
 import java.io.File;
 import java.util.Set;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.it.util.CocounitPaths;
@@ -40,8 +40,8 @@ public class SingleForkIT extends AbstractIT {
         CocounitPaths.removeCocounitDirectories(getClass(), testName);
 
         javacJava(testName, "CTest.java", "C1.java", "");
-        Assert.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V, "C1.class"));
-        Assert.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V, "CTest.class"));
+        Assertions.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V, "C1.class"));
+        Assertions.assertTrue(dependencyExists(testName, Config.SINGLE_NAME_V, "CTest.class"));
     }
 
     protected void javacJava(String testName, String testClass, String cut, String cocounitOptions) throws Exception {
@@ -50,11 +50,11 @@ public class SingleForkIT extends AbstractIT {
         String[] files = new String[] { testClass, cut };
         JavacCmd javac = new JavacCmd(testdir, classpath, files);
         javac.execute();
-        Assert.assertTrue(javac.isSuccess());
+        Assertions.assertTrue(javac.isSuccess());
 
         String main = testClass.replace(".java", "");
         JavaCmd java = new JavaCmd(testdir, classpath, main, Config.AgentMode.SINGLEFORK, cocounitOptions);
         java.execute();
-        Assert.assertTrue(java.isSuccess());
+        Assertions.assertTrue(java.isSuccess());
     }
 }
