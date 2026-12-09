@@ -70,6 +70,7 @@ public class CocounitPaths {
         if (dir.getName().equals(Names.COCOUNIT_ROOT_DIR_NAME)) {
             FileUtil.deleteDirectory(dir);
         } else {
+            new File(dir, Names.DATABASE_FILE_NAME).delete();
             for (File child : dir.listFiles()) {
                 if (child.isDirectory()) {
                     removeCocounitDirectory(child);

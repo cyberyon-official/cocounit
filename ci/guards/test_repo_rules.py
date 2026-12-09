@@ -59,6 +59,14 @@ class RuleDocs(unittest.TestCase):
                         found.append(f"{rel(path)}:{number}: {kind} « {m.group(0)} »")
         self.assertFalse(found, "Git keeps the history, the rule speaks in the present:\n" + "\n".join(found))
 
+    def test_only_adrs_name_the_old_database(self):
+        found = [f"{rel(path)}:{number}" for path in files("**/*.md", "NOTICE")
+                 if ".git" not in path.parts and not rel(path).startswith("docs/adr/")
+                 for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                 if "sqlite" in line.lower() or "cocounit.db" in line]
+        self.assertFalse(found, "the database is H2; only ADRs name SQLite:\n" + "\n".join(found))
+        self.assertIn("H2", read("NOTICE"))
+
     def test_standards_index_matches_guides(self):
         if not exists("CODING_STANDARDS.md"):
             self.skipTest("no CODING_STANDARDS.md")

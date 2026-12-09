@@ -4,6 +4,8 @@ def project = sample('junit5-jupiter')
 step(project, 0, 0, 'cocounit:clean', 'clean')
 
 def first = step(project, 0, 5, '-DargLine=--illegal-native-access=deny', 'clean', 'test')
-assert first.contains('WARNING: Cocounit'): first
-def second = step(project, 0, 5, '-DargLine=--illegal-native-access=deny', 'clean', 'test')
-assert second.contains('WARNING: Cocounit'): second
+def second = step(project, 0, 0, '-DargLine=--illegal-native-access=deny', 'clean', 'test')
+[first, second].each { output ->
+    assert !output.contains('WARNING: Cocounit'): output
+    assert !output.contains('restricted method'): output
+}

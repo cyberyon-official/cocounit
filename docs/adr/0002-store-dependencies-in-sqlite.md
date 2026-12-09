@@ -1,6 +1,6 @@
 # 0002 — Store dependencies in SQLite
 
-Status: Accepted
+Status: Superseded by 0003
 
 ## Context
 

@@ -62,9 +62,9 @@
 
     <!-- The scenarios of src/it read the database as any client does. -->
     <dependency>
-      <groupId>org.xerial</groupId>
-      <artifactId>sqlite-jdbc</artifactId>
-      <version>${sqlite.version}</version>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>${h2.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -124,6 +124,10 @@
             <pomExclude>settings.xml</pomExclude>
           </pomExcludes>
           <settingsFile>src/it/settings.xml</settingsFile>
+          <!-- A project's own H2, which also writes an older format. -->
+          <extraArtifacts>
+            <extraArtifact>com.h2database:h2:2.1.214:jar</extraArtifact>
+          </extraArtifacts>
           <goals>
             <goal>${project.groupId}:${project.artifactId}:${project.version}:help</goal>
           </goals>

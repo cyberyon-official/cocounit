@@ -5,11 +5,6 @@ import java.util.regex.Pattern
 
 JAVA_MAJOR = Integer.parseInt(System.getProperty('java.specification.version').replaceFirst('^1\\.', ''))
 
-JAVA_24_OR_LATER = JAVA_MAJOR >= 24
-
-// Surefire already sets "-ea".
-ARG_LINE = '-DargLine=' + (JAVA_24_OR_LATER ? '--enable-native-access=ALL-UNNAMED' : '-ea')
-
 TESTS_RUN_LINE = Pattern.compile('.*Tests run: (\\d+), Failures: \\d+, Errors: \\d+, Skipped: \\d+')
 
 stepCount = 0
@@ -49,9 +44,11 @@ step = { File project, int exitStatus, Integer tests, String... arguments ->
     lines.join('\n') + '\n'
 }
 
+// `database` is a cocounit.mv.db file.
 query = { File database, String sql ->
     def values = []
-    new org.sqlite.JDBC().connect('jdbc:sqlite:' + database, new Properties()).withCloseable { connection ->
+    def url = 'jdbc:h2:file:' + database.path.replaceFirst(/\.mv\.db$/, '') + ';IFEXISTS=TRUE;NON_KEYWORDS=VALUE'
+    new org.h2.Driver().connect(url, new Properties()).withCloseable { connection ->
         connection.createStatement().executeQuery(sql).withCloseable { result ->
             while (result.next()) {
                 values << result.getString(1)
@@ -61,19 +58,9 @@ query = { File database, String sql ->
     values
 }
 
-LIBRARY_RESOURCE = org.sqlite.util.LibraryLoaderUtil.nativeLibResourcePath + '/' +
-        org.sqlite.util.LibraryLoaderUtil.nativeLibName
-
-// The copy that Cocounit keeps in the local Maven repository.
-nativeLibrary = {
-    new File(localRepositoryPath, 'pro/cyberyon/cocounit/cocounit-core/' + org.sqlite.SQLiteJDBCLoader.version +
-            LIBRARY_RESOURCE.replace('/', '-'))
-}
-
 assertNoWarning = { String output ->
     def testOutput = output.substring(output.indexOf('T E S T S'))
     assert !testOutput.contains('WARN'): testOutput
-    assert !testOutput.contains('sqlite'): testOutput
 }
 
 // Plugin and static-value scenarios.

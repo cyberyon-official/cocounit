@@ -19,16 +19,11 @@ package pro.cyberyon.cocounit.data;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.net.MalformedURLException;
-import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.PreparedStatement;
@@ -36,6 +31,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,8 +40,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 
 import pro.cyberyon.cocounit.Config;
+import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.util.Types;
 
@@ -54,9 +53,20 @@ import pro.cyberyon.cocounit.util.Types;
  */
 public final class Storer {
 
-    private static final String DATABASE_FILE_NAME = "cocounit.db";
+    private static final int LOCK_TIMEOUT_MS = 10000;
 
-    private static final String LOCK_TIMEOUT_MS = "10000";
+    /** AUTO_SERVER: the first JVM serves the file to the others. */
+    private static final String URL_SETTINGS = ";AUTO_SERVER=TRUE;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=" + LOCK_TIMEOUT_MS
+            + ";NON_KEYWORDS=VALUE;MAX_COMPACT_TIME=0";
+
+    /** Concurrent writes (23505 to 90131), then a lost serving JVM. */
+    private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 90067, 90098,
+            90121);
+
+    private static final long RETRY_PAUSE_MS = 50;
+
+    /** Open without AUTO_SERVER, locked, or a lost serving JVM. */
+    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(90020, 50200, 90067, 90098, 90121);
 
     /** Path of cocounit-core in a Maven repository */
     private static final String CORE_REPOSITORY_PATH = "/pro/cyberyon/cocounit/cocounit-core/";
@@ -68,6 +78,17 @@ public final class Storer {
             + " SELECT Path.name || '/' || File.name, Checksum.value, Test.className FROM Test"
             + " JOIN Dependency ON Dependency.testId = Test.id JOIN Checksum ON Checksum.id = Dependency.checksumId"
             + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId WHERE ";
+
+    /** A scan per table, then a read per index. */
+    private static final String SELECT_FULL_READS = "SELECT 'SELECT * FROM \"' || TABLE_NAME || '\" USE INDEX ()'"
+            + " FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' UNION ALL"
+            + " SELECT 'SELECT * FROM \"' || TABLE_NAME || '\" USE INDEX (\"' || INDEX_NAME || '\")'"
+            + " FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = 'PUBLIC'";
+
+    /** Only this session, and over half the file dead. */
+    private static final String SELECT_IS_SPARSE = "SELECT COUNT(*) = 1 AND (SELECT CAST(SETTING_VALUE AS INT)"
+            + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < 50"
+            + " FROM INFORMATION_SCHEMA.SESSIONS";
 
     private static ClassLoader sDriverLoader;
 
@@ -82,14 +103,14 @@ public final class Storer {
      * Constructor; opens nothing.
      */
     public Storer(File rootDir) {
-        this.mDatabase = new File(rootDir.getAbsoluteFile(), DATABASE_FILE_NAME);
+        File module = rootDir.getAbsoluteFile().getParentFile();
+        this.mDatabase = new File(module, Names.DATABASE_FILE_NAME);
 
         String core = Types.getResource(Storer.class).toExternalForm();
         int repositoryEnd = core.lastIndexOf(CORE_REPOSITORY_PATH);
         if (repositoryEnd != -1) {
             mRoots.put("repository:/", core.substring("jar:".length(), repositoryEnd + 1));
         }
-        File module = rootDir.getAbsoluteFile().getParentFile();
         mRoots.put("module:/", module.toURI().toString());
         File project = module;
         while (project.getParentFile() != null && new File(project.getParentFile(), "pom.xml").exists()) {
@@ -121,9 +142,14 @@ public final class Storer {
         if (mIsOff || mDatabase.length() == 0 || !Config.X_DEPENDENCIES_SAVE_V) {
             return;
         }
-        try (Connection connection = open()) {
-            update(connection, "DELETE FROM Dependency WHERE testId IN"
-                    + " (SELECT id FROM Test WHERE className = ? AND methodName <> '')", className);
+        try {
+            retry(() -> {
+                try (Connection connection = open()) {
+                    update(connection, "DELETE FROM Dependency WHERE testId IN"
+                            + " (SELECT id FROM Test WHERE className = ? AND methodName <> '')", className);
+                }
+                return null;
+            });
         } catch (Exception | LinkageError ex) {
             turnOff(ex);
         }
@@ -137,29 +163,43 @@ public final class Storer {
         if (mIsOff || !Config.X_DEPENDENCIES_SAVE_V) {
             return;
         }
-        try (Connection connection = open(); Statement statement = connection.createStatement()) {
-            begin(statement);
-            update(connection, "INSERT OR IGNORE INTO Test(className, methodName) VALUES (?, ?)", className, methodName);
-            int testId;
-            try (PreparedStatement select = connection.prepareStatement(
-                    "SELECT id FROM Test WHERE className = ? AND methodName = ?")) {
-                testId = selectId(select, className, methodName);
-            }
-            update(connection, "DELETE FROM Dependency WHERE testId = ?", testId);
-            saveDependencies(connection, testId, regData);
-            statement.executeUpdate("COMMIT");
+        try {
+            retry(() -> {
+                try (Connection connection = open()) {
+                    begin(connection);
+                    update(connection, "MERGE INTO Test(className, methodName) KEY(className, methodName)"
+                            + " VALUES (?, ?)", className, methodName);
+                    int testId;
+                    try (PreparedStatement select = connection.prepareStatement(
+                            "SELECT id FROM Test WHERE className = ? AND methodName = ?")) {
+                        testId = selectId(select, className, methodName);
+                    }
+                    update(connection, "DELETE FROM Dependency WHERE testId = ?", testId);
+                    saveDependencies(connection, testId, regData);
+                    connection.commit();
+                    // Its failure is the disk's: it warns like a failed save.
+                    compactIfSparse(connection);
+                }
+                return null;
+            });
         } catch (Exception | LinkageError ex) {
             turnOff(ex);
         }
     }
 
     /**
-     * Returns the test classes, after deleting a corrupted database.
+     * Returns the test classes, after deleting a damaged database.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
-        if (isCorrupted() && !mDatabase.delete()) {
-            turnOff(new IOException("the file is corrupted and cannot be deleted"));
+        SQLException damage = findDamage();
+        if (damage != null) {
+            if (mDatabase.delete()) {
+                System.err.println("WARNING: Cocounit cannot read " + mDatabase + " (" + damage + "): it deletes it,"
+                        + " runs every test and records their dependencies again.");
+            } else {
+                turnOff(new IOException("the file is damaged (" + damage + ") and cannot be deleted"));
+            }
         }
         return selectNames("SELECT className FROM Test WHERE methodName = '' ORDER BY className");
     }
@@ -190,12 +230,16 @@ public final class Storer {
         if (mIsOff || !isFailing && !loadFailingClasses().contains(className)) {
             return;
         }
-        try (Connection connection = open(); Statement statement = connection.createStatement()) {
-            begin(statement);
-            update(connection, "INSERT INTO Test(className, methodName, failing) VALUES (?, '', ?)"
-                    + " ON CONFLICT (className, methodName) DO UPDATE SET failing = excluded.failing"
-                    + " WHERE failing <> excluded.failing", className, isFailing ? 1 : 0);
-            statement.executeUpdate("COMMIT");
+        try {
+            retry(() -> {
+                try (Connection connection = open()) {
+                    begin(connection);
+                    update(connection, "MERGE INTO Test(className, methodName, failing)"
+                            + " KEY(className, methodName) VALUES (?, '', ?)", className, isFailing ? 1 : 0);
+                    connection.commit();
+                }
+                return null;
+            });
         } catch (Exception | LinkageError ex) {
             turnOff(ex);
         }
@@ -203,22 +247,26 @@ public final class Storer {
 
     // INTERNAL
 
-    private static void begin(Statement statement) throws IOException, SQLException {
+    private static void begin(Connection connection) throws IOException, SQLException {
+        connection.setAutoCommit(false);
         byte[] schema = FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql"));
-        statement.executeUpdate("BEGIN IMMEDIATE;" + new String(schema, StandardCharsets.UTF_8));
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate(new String(schema, StandardCharsets.UTF_8));
+        }
     }
 
     private void saveDependencies(Connection connection, int testId, Set<RegData> regData) throws SQLException {
         Map<String, Integer> segmentIds = new HashMap<String, Integer>();
+        // MERGE would never match a NULL parentId.
         try (PreparedStatement insertSegment = connection.prepareStatement(
                     "INSERT INTO Segment(parentId, name, kind) SELECT ?1, ?2, ?3 WHERE NOT EXISTS"
-                    + " (SELECT 1 FROM Segment WHERE parentId IS ?1 AND name = ?2)");
+                    + " (SELECT 1 FROM Segment WHERE parentId IS NOT DISTINCT FROM ?1 AND name = ?2)");
                 PreparedStatement selectSegment = connection.prepareStatement(
-                    "SELECT id FROM Segment WHERE parentId IS ? AND name = ?");
+                    "SELECT id FROM Segment WHERE parentId IS NOT DISTINCT FROM ? AND name = ?");
                 PreparedStatement insertFile = connection.prepareStatement(
-                    "INSERT OR IGNORE INTO File(segmentId, name, kind) VALUES (?, ?, ?)");
+                    "MERGE INTO File(segmentId, name, kind) KEY(segmentId, name) VALUES (?, ?, ?)");
                 PreparedStatement insertChecksum = connection.prepareStatement(
-                    "INSERT OR IGNORE INTO Checksum(fileId, value)"
+                    "MERGE INTO Checksum(fileId, value) KEY(fileId, value)"
                     + " SELECT id, ?3 FROM File WHERE segmentId = ?1 AND name = ?2");
                 PreparedStatement insertDependency = connection.prepareStatement(
                     "INSERT INTO Dependency(testId, checksumId) SELECT ?4, Checksum.id"
@@ -254,21 +302,49 @@ public final class Storer {
         return id;
     }
 
-    private boolean isCorrupted() {
-        if (mIsOff || mDatabase.length() == 0) {
-            return false;
+    /** Each save leaves dead chunks: the file would grow eightfold. */
+    private static void compactIfSparse(Connection connection) throws SQLException {
+        boolean isSparse;
+        try (Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery(SELECT_IS_SPARSE)) {
+            isSparse = result.next() && result.getBoolean(1);
         }
-        try (Connection connection = open(); Statement statement = connection.createStatement();
-                ResultSet result = statement.executeQuery("PRAGMA integrity_check")) {
-            return !result.next() || !"ok".equals(result.getString(1));
+        if (isSparse) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SHUTDOWN COMPACT");
+            }
+        }
+    }
+
+    /** Reads every table and index row; returns the error, or null. */
+    private SQLException findDamage() {
+        if (mIsOff || mDatabase.length() == 0) {
+            return null;
+        }
+        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+            // H2 opens a file without a readable chunk as empty.
+            // schema.sql creates Dependency last.
+            statement.executeQuery("SELECT 1 FROM Dependency WHERE FALSE").close();
+            List<String> reads = new ArrayList<String>();
+            try (ResultSet result = statement.executeQuery(SELECT_FULL_READS)) {
+                while (result.next()) {
+                    reads.add(result.getString(1));
+                }
+            }
+            for (String read : reads) {
+                try (ResultSet result = statement.executeQuery(read)) {
+                    while (result.next()) {
+                        // Each row reaches the page that holds it.
+                    }
+                }
+            }
+            return null;
         } catch (Exception | LinkageError ex) {
-            // SQLITE_CORRUPT and SQLITE_NOTADB.
-            if (ex instanceof SQLException
-                    && (((SQLException) ex).getErrorCode() == 11 || ((SQLException) ex).getErrorCode() == 26)) {
-                return true;
+            if (ex instanceof SQLException && !BUSY_ERROR_CODES.contains(((SQLException) ex).getErrorCode())) {
+                return (SQLException) ex;
             }
             turnOff(ex);
-            return false;
+            return null;
         }
     }
 
@@ -298,22 +374,46 @@ public final class Storer {
         if (mIsOff || mDatabase.length() == 0) {
             return Collections.emptyList();
         }
-        List<String[]> rows = new ArrayList<String[]>();
-        try (Connection connection = open(); PreparedStatement statement = connection.prepareStatement(sql);
-                ResultSet result = bind(statement, (Object[]) parameters).executeQuery()) {
-            int numOfColumns = result.getMetaData().getColumnCount();
-            while (result.next()) {
-                String[] row = new String[numOfColumns];
-                for (int i = 0; i < numOfColumns; i++) {
-                    row[i] = result.getString(i + 1);
+        try {
+            return retry(() -> {
+                List<String[]> rows = new ArrayList<String[]>();
+                try (Connection connection = open(); PreparedStatement statement = connection.prepareStatement(sql);
+                        ResultSet result = bind(statement, (Object[]) parameters).executeQuery()) {
+                    int numOfColumns = result.getMetaData().getColumnCount();
+                    while (result.next()) {
+                        String[] row = new String[numOfColumns];
+                        for (int i = 0; i < numOfColumns; i++) {
+                            row[i] = result.getString(i + 1);
+                        }
+                        rows.add(row);
+                    }
                 }
-                rows.add(row);
-            }
-            return rows;
+                return rows;
+            });
         } catch (Exception | LinkageError ex) {
             turnOff(ex);
             // Some dependencies without the others would skip affected tests.
             return Collections.emptyList();
+        }
+    }
+
+    /** Replays a transaction while another JVM writes or serves. */
+    private static <T> T retry(Callable<T> transaction) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(3 * LOCK_TIMEOUT_MS);
+        while (true) {
+            try {
+                return transaction.call();
+            } catch (SQLException ex) {
+                if (!RETRIED_ERROR_CODES.contains(ex.getErrorCode()) || System.nanoTime() > deadline) {
+                    throw ex;
+                }
+                try {
+                    Thread.sleep(RETRY_PAUSE_MS);
+                } catch (InterruptedException interrupt) {
+                    Thread.currentThread().interrupt();
+                    throw interrupt;
+                }
+            }
         }
     }
 
@@ -339,13 +439,13 @@ public final class Storer {
 
     /** DriverManager would load the project's drivers too early. */
     private Connection open() throws Exception {
-        mDatabase.getParentFile().mkdirs();
-        Properties properties = new Properties();
-        properties.setProperty("busy_timeout", LOCK_TIMEOUT_MS);
+        File module = mDatabase.getParentFile();
+        module.mkdirs();
+        String url = "jdbc:h2:file:" + new File(module, Names.DATABASE_NAME) + URL_SETTINGS;
         try {
-            return (Connection) Class.forName("org.sqlite.jdbc4.JDBC4Connection", true, getDriverLoader())
-                    .getConstructor(String.class, String.class, Properties.class)
-                    .newInstance("jdbc:sqlite:" + mDatabase, mDatabase.getPath(), properties);
+            return (Connection) Class.forName("org.h2.jdbc.JdbcConnection", true, getDriverLoader())
+                    .getConstructor(String.class, Properties.class, String.class, Object.class, boolean.class)
+                    .newInstance(url, new Properties(), "", "", false);
         } catch (InvocationTargetException ex) {
             if (ex.getCause() instanceof Exception) {
                 throw (Exception) ex.getCause();
@@ -354,59 +454,25 @@ public final class Storer {
         }
     }
 
-    private static synchronized ClassLoader getDriverLoader() throws MalformedURLException {
+    private static synchronized ClassLoader getDriverLoader() throws MalformedURLException, ClassNotFoundException {
         if (sDriverLoader == null) {
-            URL storer = Types.getResource(Storer.class);
-            URL[] directories = { new URL(storer, "../sqlite/"), new URL(storer, "../../../../") };
-            sDriverLoader = new URLClassLoader(directories, Driver.class.getClassLoader());
+            ClassLoader loader = new URLClassLoader(new URL[] { new URL(Types.getResource(Storer.class), "../h2/") },
+                    Driver.class.getClassLoader());
+            // H2 reads it once: the server listens on loopback only.
+            String bindAddress = System.getProperty("h2.bindAddress");
+            System.setProperty("h2.bindAddress", "127.0.0.1");
             try {
-                loadLibrary(storer.toExternalForm());
-            } catch (Exception | LinkageError ex) {
-                // The driver extracts a temporary library instead.
+                Class.forName("org.h2.engine.SysProperties", true, loader);
+            } finally {
+                if (bindAddress == null) {
+                    System.clearProperty("h2.bindAddress");
+                } else {
+                    System.setProperty("h2.bindAddress", bindAddress);
+                }
             }
+            sDriverLoader = loader;
         }
         return sDriverLoader;
-    }
-
-    /** Creates the kept copy of the native library if needed. */
-    private static void loadLibrary(String storer) throws Exception {
-        int repositoryEnd = storer.lastIndexOf(CORE_REPOSITORY_PATH);
-        if (repositoryEnd == -1) {
-            return;
-        }
-        String directory = storer.substring("jar:".length(), repositoryEnd + CORE_REPOSITORY_PATH.length());
-        Class<?> driver = Class.forName("org.sqlite.SQLiteJDBCLoader", true, sDriverLoader);
-        Class<?> names = Class.forName("org.sqlite.util.LibraryLoaderUtil", true, sDriverLoader);
-        String resource = names.getMethod("getNativeLibResourcePath").invoke(null) + "/"
-                + names.getMethod("getNativeLibName").invoke(null);
-        File library = new File(new File(new URI(directory)),
-                (driver.getMethod("getVersion").invoke(null) + resource).replace('/', '-'));
-        if (!library.exists()) {
-            File partial = File.createTempFile("sqlite", null, library.getParentFile());
-            try (InputStream input = driver.getResourceAsStream(resource)) {
-                Files.copy(input, partial.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                // On Windows, fails if another JVM was faster.
-                partial.renameTo(library);
-            } finally {
-                partial.delete();
-            }
-        }
-        // On Linux, the JVM warns before loading a non-ELF path.
-        if (!library.isFile()) {
-            return;
-        }
-        Field extracted = driver.getDeclaredField("extracted");
-        extracted.setAccessible(true);
-        Class.forName(LibraryLoader.class.getName(), true, sDriverLoader).getMethod("load", String.class)
-                .invoke(null, library.getPath());
-        extracted.set(null, true);
-    }
-
-    /** The JVM ties a native library to its caller's loader. */
-    public static final class LibraryLoader {
-        public static void load(String path) {
-            System.load(path);
-        }
     }
 
     private void turnOff(Throwable cause) {
