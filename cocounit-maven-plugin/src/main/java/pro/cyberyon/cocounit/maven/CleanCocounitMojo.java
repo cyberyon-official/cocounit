@@ -28,7 +28,7 @@ import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.Names;
 
 /**
- * Removes Cocounit directories.
+ * Removes the Cocounit directory and the database.
  */
 @Mojo(name = "clean", defaultPhase = LifecyclePhase.CLEAN)
 public class CleanCocounitMojo extends AbstractCocounitMojo {
@@ -37,6 +37,11 @@ public class CleanCocounitMojo extends AbstractCocounitMojo {
         File dotCocounit = new File(parentdir, Names.COCOUNIT_ROOT_DIR_NAME);
         if (dotCocounit.exists()) {
             FileUtil.deleteDirectory(dotCocounit);
+        }
+        File database = new File(parentdir, Names.DATABASE_FILE_NAME);
+        if (!database.delete() && database.exists()) {
+            getLog().warn("Cocounit cannot delete " + database + ": another program may hold it open. Close that"
+                    + " program, then run cocounit:clean again.");
         }
     }
 }

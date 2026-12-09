@@ -43,8 +43,10 @@ to add.
 </plugin>
 ```
 
-Dependencies are stored in the `.cocounit` directory of each module (see
-[Database](#database)).
+Dependencies are stored in `cocounit.mv.db`, beside each module's
+`pom.xml`, and settings in the `.cocounit` directory (see
+[Database](#database)).  Keep `cocounit.mv.db` and `cocounit.lock.db` out
+of version control.
 
 | Parameter (property) | Default | Description |
 | -------------------- | ------- | ----------- |
@@ -53,7 +55,7 @@ Dependencies are stored in the `.cocounit` directory of each module (see
 | `forcefailing` (`cocounit.forcefailing`) | `false` | Also run tests that failed last time, even if not affected. |
 | `methodselection` (`cocounit.methodselection`) | `false` | Experimental: select JUnit 5+ test methods (see below). |
 | `tracking` (`cocounit.tracking`) | | Extensions of the files to record when tests read them, so a test runs again when one of them changes (see [File dependencies](#file-dependencies)). |
-| `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory. |
+| `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory, and folder of `cocounit.mv.db`. |
 | `xargs` (`cocounit.xargs`) | | Additional options of the selection and the test JVMs, e.g. `hash.algorithm=MD5,debug=true`. They override the parameters. |
 
 These parameters are the only configuration.  To set a default for all
@@ -103,10 +105,16 @@ run and are not listed.  Run Maven with `-X` to also log the list.
 
 ### Database
 
-Each module has one SQLite database, `.cocounit/cocounit.db`.  It stays
-valid when the project or the local Maven repository moves, e.g. in a CI
-cache.  Any SQLite client can query it.  For example, to list the test
-classes that depend on `p.Shared`:
+Each module has one H2 database, `cocounit.mv.db`.  It stays valid when
+the project or the local Maven repository moves, e.g. in a CI cache.  The
+H2 Shell of `h2-2.2.224.jar`, the H2 version that Cocounit uses, can
+query it while no build runs:
+
+```
+java -cp h2-2.2.224.jar org.h2.tools.Shell -url "jdbc:h2:file:./cocounit;NON_KEYWORDS=VALUE" -user "" -password ""
+```
+
+For example, to list the test classes that depend on `p.Shared`:
 
 ```sql
 SELECT DISTINCT Test.className
@@ -124,15 +132,13 @@ ORDER BY Test.className;
 When Cocounit cannot use the database, it prints a warning and runs the
 tests whose dependencies it cannot read.  Possible causes:
 
-- another program locks the database: close that program;
-- the database is damaged: run `mvn cocounit:clean`;
-- SQLite does not support the machine, or the JVM refuses native access.
+- another program holds the database open: close that program;
+- the path of the module holds a `;`, which H2 reads as a setting.
+
+A damaged database, or one written by another H2 version, is deleted
+with a warning, and all tests run as on a first build.
 
 Cocounit needs the `java.sql` module, which some reduced Java runtimes lack.
-
-From Java 24, Java warns that Cocounit uses native access.  To turn
-this warning off, add `--enable-native-access=ALL-UNNAMED` to the
-`argLine` of Surefire, and to `MAVEN_OPTS` for Maven's own JVM.
 
 ### GitLab CI
 
@@ -149,7 +155,7 @@ test:
     fallback_keys:
       - cocounit-develop
     paths:
-      - "**/.cocounit/cocounit.db"
+      - "**/cocounit.mv.db"
 ```
 
 - Run this job on `develop` too: it fills the cache that merge requests

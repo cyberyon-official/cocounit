@@ -26,7 +26,7 @@ _Avoid_: hash value, fingerprint
 A file a test class read while it ran, recorded as a dependency only when `tracking` lists its extension.
 
 **Database**:
-The record of a module's test classes and their dependencies: the SQLite file `.cocounit/cocounit.db`.
+The record of a module's test classes and their dependencies: the H2 file `cocounit.mv.db`, beside the module's `pom.xml`.
 _Avoid_: coverage file, cache
 
 **Segment**:

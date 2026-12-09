@@ -56,7 +56,7 @@ it. The end-to-end tests read the plugin from the worktree's own
   2. Copy the sample project out of the tree: `cp -r cocounit-maven-plugin/src/it/samples/junit5-jupiter <scratch>/qa-<s>`.
   3. First run, which runs every test and records dependencies: `<repo>/mvnw -B -ntp -DcocounitVersion=<version> -f <scratch>/qa-<s>/pom.xml test` (every later run passes the same `-DcocounitVersion`).
 - Ports per slot: none
-- Ready when: the first run logs `Cocounit: no dependencies collected yet, all tests are run.`, passes, and leaves `<scratch>/qa-<s>/.cocounit/` with the database `cocounit.db` alone.
+- Ready when: the first run logs `Cocounit: no dependencies collected yet, all tests are run.`, passes, and leaves the database `cocounit.mv.db` beside `<scratch>/qa-<s>/pom.xml`, with no `.cocounit/` and no other `cocounit.*` file.
 - Dependency probes (`<dependency>=<command>`): `jdk=java -version`, `maven=./mvnw -v`
 - Dev sign-in: none
 - Report directory: `<scratch>/qa-<s>/target/` (`cocounit-selection.txt`, `surefire-reports/`)
@@ -68,7 +68,7 @@ The probes that show selection works, on the copied project:
 1. **Nothing changed:** run `<repo>/mvnw -B -ntp test` again. Expected: the log says `Cocounit: 0 affected test classes to run`, and every class is `skipped` in `target/cocounit-selection.txt`.
 2. **One class changed:** edit a method body of `src/main/java/p/A.java`, then run again. Expected: `affected p.ATest` and `skipped p.BTest`; Surefire runs only `ATest`.
 3. **Debug info only:** change only a comment in `B.java`. Expected: nothing is affected, because checksums ignore debug info.
-4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `<repo>/mvnw cocounit:clean` removes `.cocounit/`, so the next run executes everything.
+4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `<repo>/mvnw cocounit:clean` removes `cocounit.mv.db` and `.cocounit/`, so the next run executes everything.
 
 For a probe on another stack (JUnit 4, Failsafe, Mockito, parallel,
 modules, method selection), use the matching sample project; the

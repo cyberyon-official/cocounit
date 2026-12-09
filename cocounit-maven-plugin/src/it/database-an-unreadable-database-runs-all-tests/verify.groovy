@@ -1,33 +1,47 @@
 evaluate(new File(itDirectory, 'steps.groovy'))
 
 def project = sample('junit5-jupiter')
-def database = new File(project, '.cocounit/cocounit.db')
+def database = new File(project, 'cocounit.mv.db')
+def url = 'jdbc:h2:file:' + new File(project, 'cocounit').path
+def warnings = { String output -> output.split('WARNING: Cocounit', -1).length - 1 }
+def checkRebuilt = {
+    def output = step(project, 0, 5, 'clean', 'test')
+    assert warnings(output) == 1: output
+    step(project, 0, 0, 'clean', 'test')
+}
 step(project, 0, 5, 'clean', 'test')
 
 new RandomAccessFile(database, 'rw').withCloseable { file ->
-    byte[] garbage = new byte[8192]
+    byte[] garbage = new byte[(int) (file.length() - 8192)]
     Arrays.fill(garbage, (byte) 0x5A)
-    file.seek(Math.max(0L, file.length().intdiv(2) - 4096))
+    file.seek(8192)
     file.write(garbage)
 }
-step(project, 0, 5, 'clean', 'test')
+checkRebuilt()
 
-new RandomAccessFile(database, 'rw').withCloseable { file -> file.setLength(file.length().intdiv(2)) }
-step(project, 0, 5, 'clean', 'test')
+new RandomAccessFile(database, 'rw').withCloseable { file -> file.setLength(4096) }
+checkRebuilt()
+
+// Its parent never delegates to the H2 of this script.
+def oldH2 = new File(localRepositoryPath, 'com/h2database/h2/2.1.214/h2-2.1.214.jar')
+assert oldH2.exists()
+assert database.delete()
+def oldLoader = new URLClassLoader([oldH2.toURI().toURL()] as URL[], java.sql.Driver.classLoader)
+def oldDriver = oldLoader.loadClass('org.h2.Driver').getDeclaredConstructor().newInstance()
+oldDriver.connect(url, new Properties()).withCloseable { connection ->
+    connection.createStatement().execute('CREATE TABLE T(id INT)')
+}
+checkRebuilt()
 
 new RandomAccessFile(database, 'rw').withCloseable { file -> file.setLength(0) }
-step(project, 0, 5, 'clean', 'test')
+def empty = step(project, 0, 5, 'clean', 'test')
+assert warnings(empty) == 0: empty
 
-def locked = null
-new org.sqlite.JDBC().connect('jdbc:sqlite:' + database, new Properties()).withCloseable { connection ->
-    connection.createStatement().withCloseable { statement ->
-        statement.execute('BEGIN EXCLUSIVE')
-        locked = step(project, 0, 5, '-Dcocounit.forcefailing=true', 'clean', 'test')
-    }
+def held = null
+new org.h2.Driver().connect(url, new Properties()).withCloseable {
+    held = step(project, 0, 5, '-Dcocounit.forcefailing=true', 'clean', 'test')
 }
-assert locked.contains('WARNING: Cocounit'): locked
-def beforeTests = locked.substring(0, locked.indexOf('T E S T S'))
+assert held.contains('WARNING: Cocounit'): held
+def beforeTests = held.substring(0, held.indexOf('T E S T S'))
 assert beforeTests.split('WARNING: Cocounit', -1).length == 2: beforeTests
-
-def unsupported = step(project, 0, 5, '-Dorg.sqlite.osinfo.architecture=none', 'clean', 'test')
-assert unsupported.contains('WARNING: Cocounit'): unsupported
+assert database.length() > 0
