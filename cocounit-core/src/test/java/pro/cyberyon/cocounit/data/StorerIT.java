@@ -158,12 +158,35 @@ public class StorerIT {
         ByteArrayOutputStream warnings = new ByteArrayOutputStream();
         System.setErr(new PrintStream(warnings, true));
         Thread saver = new Thread(() -> storer.save("p.ATest", "", dependencies));
-        try (Connection server = openAsAnotherJvm()) {
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE")) {
             saver.start();
             Assertions.assertTrue(reached.await(30, TimeUnit.SECONDS), "the save never started");
             server.createStatement().execute("SHUTDOWN");
         } finally {
             release.countDown();
+            saver.join();
+            System.setErr(err);
+        }
+
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+        Assertions.assertEquals(10, new Storer(Config.createRootDir(folder)).load("p.ATest", "").size());
+    }
+
+    @Test
+    public void aSaveWaitsForAJvmStillOpeningTheFile() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        Set<RegData> dependencies = createDependencies(10);
+        PrintStream err = System.err;
+        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(warnings, true));
+        Thread saver = new Thread(() -> storer.save("p.ATest", "", dependencies));
+        // Lock-file timing exception: see docs/testing.md.
+        try (Connection opening = openAsAnotherJvm(";FILE_LOCK=FILE")) {
+            Assertions.assertTrue(new File(folder, "cocounit.lock.db")
+                    .setLastModified(System.currentTimeMillis() - 60000));
+            saver.start();
+            Thread.sleep(3000);
+        } finally {
             saver.join();
             System.setErr(err);
         }
@@ -235,7 +258,7 @@ public class StorerIT {
     }
 
     /** Opens the database as another JVM, through another class loader. */
-    private Connection openAsAnotherJvm() throws Exception {
+    private Connection openAsAnotherJvm(String settings) throws Exception {
         URL h2 = new URL(Types.getResource(Storer.class), "../h2/");
         ClassLoader loader = new URLClassLoader(new URL[] { h2 }, Driver.class.getClassLoader());
         String bindAddress = System.setProperty("h2.bindAddress", "127.0.0.1");
@@ -250,8 +273,7 @@ public class StorerIT {
         }
         return (Connection) Class.forName("org.h2.jdbc.JdbcConnection", true, loader)
                 .getConstructor(String.class, Properties.class, String.class, Object.class, boolean.class)
-                .newInstance("jdbc:h2:file:" + new File(folder, "cocounit") + ";AUTO_SERVER=TRUE", new Properties(),
-                        "", "", false);
+                .newInstance("jdbc:h2:file:" + new File(folder, "cocounit") + settings, new Properties(), "", "", false);
     }
 
     private Set<RegData> createDependencies(int count) throws Exception {

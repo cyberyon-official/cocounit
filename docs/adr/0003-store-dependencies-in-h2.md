@@ -18,8 +18,11 @@ loader, so projects keep their own H2.
 
 Several JVMs share the file through H2's `AUTO_SERVER` mode: the first
 JVM serves it to the others over TCP. That server listens on the
-loopback address only. A write interrupted by a concurrent write, or by
-the serving JVM leaving, runs again on a new connection.
+loopback address only. A write interrupted by a concurrent write,
+refused while another JVM takes the file's lock, or cut by the serving
+JVM leaving, runs again on a new connection, for up to 30 s. H2
+refuses a program that holds the file without `AUTO_SERVER` the same
+way, so each test JVM waits those 30 s before its warning.
 
 Each save leaves old chunks behind, which H2 frees only on a full
 compaction: a save compacts the file once more than half of it is dead
