@@ -67,11 +67,11 @@ jobs:
           set_version "$next"
           git checkout -q "v$released"
           # Waits 90 of the job's 120 minutes for the Portal.
-          if ! ./mvnw -B -V -ntp -P release clean deploy -DskipTests -Dinvoker.skip=true -DautoPublish=true -DwaitUntil=published -DwaitMaxTime=5400; then
-            echo "::error::$released is not confirmed as published, and nothing was pushed. Check the Portal."
+          if ! ./mvnw -B -V -ntp -P release clean deploy -DskipTests -Dinvoker.skip=true -DautoPublish=true -DwaitUntil=validated -DwaitMaxTime=5400; then
+            echo "::error::$released is not confirmed as validated by Central, and nothing was pushed. Check the Portal."
             exit 1
           fi
           if ! git push --porcelain origin "v$released" main; then
-            echo "::error::$released is published, but git push did not push both refs; the git push lines of this step's log show which one reached origin. Tag missing: create v$released on $(git rev-parse --short HEAD), the commit that sets $released, now the parent of main. Main missing: set $next on main by hand. Both missing: set $released on main, tag it v$released, then set $next."
+            echo "::error::$released is validated by Central, but git push did not push both refs; the git push lines of this step's log show which one reached origin. Tag missing: create v$released on $(git rev-parse --short HEAD), the commit that sets $released, now the parent of main. Main missing: set $next on main by hand. Both missing: set $released on main, tag it v$released, then set $next."
             exit 1
           fi
