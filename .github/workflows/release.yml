@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
@@ -34,11 +35,19 @@ jobs:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           IFS=.- read -r major minor patch suffix < <(sed -n '/CocounitVersion/s/.*<version>\(.*\)<.version>.*/\1/p' pom.xml)
           if [ "$GITHUB_REF $suffix" != "refs/heads/main SNAPSHOT" ]; then
             echo "::error::Start the release from main, on a -SNAPSHOT version. This run is on $GITHUB_REF at $major.$minor.$patch${suffix:+-$suffix}."
+            exit 1
+          fi
+          # Build already tested this commit: the release skips the tests.
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count) ||
+            { echo "::error::Cannot read the Build runs of $GITHUB_SHA, and nothing was pushed. Check the job's actions: read permission, then start the release again."; exit 1; }
+          if [ "$green" = 0 ]; then
+            echo "::error::Build has not passed on $GITHUB_SHA. Wait for it to pass, or fix it, then start the release again."
             exit 1
           fi
           released=$major.$minor.$patch
@@ -57,9 +66,8 @@ jobs:
           git tag -m "cocounit $released" "v$released"
           set_version "$next"
           git checkout -q "v$released"
-          # Java 21's options, as in build.yml: deploy runs the integration tests.
-          export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow"
-          if ! ./mvnw -B -V -ntp -P release clean deploy -DautoPublish=true -DwaitUntil=published; then
+          # Waits 90 of the job's 120 minutes for the Portal.
+          if ! ./mvnw -B -V -ntp -P release clean deploy -DskipTests -Dinvoker.skip=true -DautoPublish=true -DwaitUntil=published -DwaitMaxTime=5400; then
             echo "::error::$released is not confirmed as published, and nothing was pushed. Check the Portal."
             exit 1
           fi
