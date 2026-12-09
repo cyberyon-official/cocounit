@@ -26,7 +26,8 @@ checkRebuilt()
 def oldH2 = new File(localRepositoryPath, 'com/h2database/h2/2.1.214/h2-2.1.214.jar')
 assert oldH2.exists()
 assert database.delete()
-def oldLoader = new URLClassLoader([oldH2.toURI().toURL()] as URL[], java.sql.Driver.classLoader)
+// On Java 8 that loader is the bootstrap one, null: the cast picks the constructor.
+def oldLoader = new URLClassLoader([oldH2.toURI().toURL()] as URL[], (ClassLoader) java.sql.Driver.classLoader)
 def oldDriver = oldLoader.loadClass('org.h2.Driver').getDeclaredConstructor().newInstance()
 oldDriver.connect(url, new Properties()).withCloseable { connection ->
     connection.createStatement().execute('CREATE TABLE T(id INT)')
