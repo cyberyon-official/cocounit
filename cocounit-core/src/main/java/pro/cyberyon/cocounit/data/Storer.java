@@ -225,6 +225,17 @@ public final class Storer {
     }
 
     /**
+     * Returns the dependencies of each test class, in one read.
+     */
+    public synchronized Map<String, Set<RegData>> loadClassDependencies() {
+        Map<String, Set<RegData>> regData = new HashMap<String, Set<RegData>>();
+        for (String[] row : select(SELECT_DEPENDENCIES + "Test.methodName = ''")) {
+            regData.computeIfAbsent(row[2], className -> new HashSet<RegData>()).add(toRegData(row));
+        }
+        return regData;
+    }
+
+    /**
      * Returns the test classes of each class dependency's stored path.
      */
     public synchronized Map<String, Set<String>> loadTestClassesByDependency() {
@@ -380,13 +391,17 @@ public final class Storer {
         Set<RegData> regData = new HashSet<RegData>();
         String condition = "Test.className = ? AND Test.methodName " + methodCondition;
         for (String[] row : select(SELECT_DEPENDENCIES + condition, parameters)) {
-            String url = row[0];
-            for (Map.Entry<String, String> root : mRoots.entrySet()) {
-                url = url.replace(root.getKey(), root.getValue());
-            }
-            regData.add(new RegData(url, row[1]));
+            regData.add(toRegData(row));
         }
         return regData;
+    }
+
+    private RegData toRegData(String[] row) {
+        String url = row[0];
+        for (Map.Entry<String, String> root : mRoots.entrySet()) {
+            url = url.replace(root.getKey(), root.getValue());
+        }
+        return new RegData(url, row[1]);
     }
 
     private List<String> selectNames(String sql) {

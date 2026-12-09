@@ -58,6 +58,17 @@ query = { File database, String sql ->
     values
 }
 
+// The file's length over a copy compacted by H2.
+sizeOverCompacted = { File database ->
+    def copy = new File(basedir, 'copy.mv.db')
+    Files.copy(database.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    def url = 'jdbc:h2:file:' + copy.path.replaceFirst(/\.mv\.db$/, '') + ';IFEXISTS=TRUE'
+    new org.h2.Driver().connect(url, new Properties()).withCloseable { connection ->
+        connection.createStatement().execute('SHUTDOWN COMPACT')
+    }
+    database.length() / copy.length()
+}
+
 assertNoWarning = { String output ->
     def testOutput = output.substring(output.indexOf('T E S T S'))
     assert !testOutput.contains('WARN'): testOutput

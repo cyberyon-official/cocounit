@@ -197,6 +197,14 @@ public final class DependencyAnalyzer {
         mStorer.removeMethodDependencies(className);
     }
 
+    /**
+     * Returns true if test is affected. Test is affected if hash of any
+     * resource does not match old hash.
+     */
+    public synchronized boolean isAffected(Set<RegData> regData) {
+        return regData == null || regData.size() == 0 || hasHashChanged(regData);
+    }
+
     // INTERNAL
 
     /**
@@ -290,14 +298,6 @@ public final class DependencyAnalyzer {
         if (isCleanCollected) {
             CoverageMonitor.clean();
         }
-    }
-
-    /**
-     * Returns true if test is affected. Test is affected if hash of any
-     * resource does not match old hash.
-     */
-    private boolean isAffected(Set<RegData> regData) {
-        return regData == null || regData.size() == 0 || hasHashChanged(regData);
     }
 
     /**
