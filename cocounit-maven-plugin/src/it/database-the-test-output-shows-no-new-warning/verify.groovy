@@ -27,7 +27,7 @@ new ZipFile(core).withCloseable { jar ->
                 !it.name.contains('META-INF/versions/')
     }
     assert driverClasses
-    driverClasses.each { entry ->
+    for (entry in driverClasses) {
         new DataInputStream(jar.getInputStream(entry)).withCloseable { input ->
             input.readInt()
             input.readUnsignedShort()

@@ -24,7 +24,9 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
+import java.security.CodeSource;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -67,6 +69,9 @@ public final class CoverageMonitor {
     /** H2's own files: org.h2.engine.Constants.SUFFIX_*, and .<id>.temp.db */
     private static final List<String> DATABASE_FILE_SUFFIXES = Arrays.asList(".mv.db", ".lock.db", ".trace.db",
             ".mv.db.tempFile", ".mv.db.newFile", ".mv.db.temp");
+
+    /** H2's threads load the driver's classes from Cocounit's jar. */
+    private static final File CORE_LOCATION = findCoreLocation();
 
     /** Windows counterpart of /tmp; null on other systems */
     private static final String WINDOWS_TMP_DIR = File.separatorChar == '/' ? null : System.getenv("TMP");
@@ -521,11 +526,22 @@ public final class CoverageMonitor {
                 || absolutePath.contains(File.separator + Names.COCOUNIT_ROOT_DIR_NAME)
                 // H2's own threads read them, off Storer's stack.
                 || isDatabaseFileName(new File(absolutePath).getName()) && isBesideRootDir(new File(absolutePath))
+                || new File(absolutePath).equals(CORE_LOCATION)
                 || absolutePath.contains("junitvmwatcher")
                 // || absolutePath.endsWith(".class")
                 || absolutePath.startsWith("/dev/")
                 || absolutePath.startsWith("\\\\.\\")
                 || (WINDOWS_TMP_DIR != null && absolutePath.startsWith(WINDOWS_TMP_DIR)));
+    }
+
+    private static File findCoreLocation() {
+        CodeSource source = CoverageMonitor.class.getProtectionDomain().getCodeSource();
+        try {
+            return source == null || source.getLocation() == null ? null : new File(source.getLocation().toURI());
+        } catch (URISyntaxException | IllegalArgumentException ex) {
+            // Not a file: no read of it to drop.
+            return null;
+        }
     }
 
     private static boolean isDatabaseFileName(String name) {

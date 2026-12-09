@@ -13,6 +13,8 @@ def driverArchives = "WITH RECURSIVE Ancestor(parentId, name) AS (SELECT Segment
 step(project, 0, 3, '-DforkCount=3', '-DreuseForks=false', 'clean', 'test')
 assert query(database, ownFiles) == []
 step(project, 0, 0, '-DforkCount=3', '-DreuseForks=false', 'clean', 'test')
-step(project, 0, 3, '-Dcocounit.tracking=db,jar', '-Dcocounit.forceall=true', 'clean', 'test')
+// Java 24 has no SecurityManager, so no file tracking.
+def tracking = JAVA_MAJOR < 24 ? ['-Dcocounit.tracking=db,jar'] : []
+step(project, 0, 3, *tracking, '-Dcocounit.forceall=true', 'clean', 'test')
 assert query(database, ownFiles) == []
 assert query(database, driverArchives) == ['h2-2.1.214.jar!']
