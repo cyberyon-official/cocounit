@@ -15,7 +15,7 @@ import check  # noqa: E402
 WORKFLOW = check.ROOT / ".github" / "workflows" / "release.yml"
 SCRIPT = textwrap.dedent(WORKFLOW.read_text(encoding="utf-8").split("run: |\n", 1)[1])
 MAVEN_ARGS = ("-B -V -ntp -P release clean deploy -DskipTests -Dinvoker.skip=true -DautoPublish=true"
-              " -DwaitUntil=published -DwaitMaxTime=5400")
+              " -DwaitUntil=validated -DwaitMaxTime=5400")
 
 
 def git(cwd, *args):
@@ -124,7 +124,7 @@ class Release(unittest.TestCase):
             with self.subTest(rejected):
                 red, out, origin, _, _ = self.release(**fixture)
                 self.assertEqual(red, ["release"])
-                self.assertIn("1.1.1 is published", out)
+                self.assertIn("1.1.1 is validated by Central", out)
                 self.assertTrue([line for line in out.splitlines()
                                  if line.strip().startswith("!") and rejected in line], out)
                 lines = marked_lines(origin, pushed)
