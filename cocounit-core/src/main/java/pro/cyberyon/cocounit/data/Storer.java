@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -55,18 +56,22 @@ public final class Storer {
 
     private static final int LOCK_TIMEOUT_MS = 10000;
 
-    /** AUTO_SERVER: the first JVM serves the file to the others. */
+    /**
+     * AUTO_SERVER: the first JVM serves the file to the others.
+     * COMPRESS: live pages as dense as compacted ones.
+     */
     private static final String URL_SETTINGS = ";AUTO_SERVER=TRUE;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=" + LOCK_TIMEOUT_MS
-            + ";NON_KEYWORDS=VALUE;MAX_COMPACT_TIME=0";
+            + ";NON_KEYWORDS=VALUE;MAX_COMPACT_TIME=0;COMPRESS=TRUE";
 
-    /** Concurrent writes, lock takeover, then a lost serving JVM. */
+    /** Concurrent writes, lock takeover, lost serving JVM, compaction. */
     private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 8000, 90020,
-            90067, 90098, 90121);
+            90067, 90098, 90121, 90135);
 
     private static final long RETRY_PAUSE_MS = 50;
 
-    /** Open without AUTO_SERVER, locked, or a lost serving JVM. */
-    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(8000, 90020, 50200, 90067, 90098, 90121);
+    /** Open without AUTO_SERVER, locked, lost serving JVM, or compacting. */
+    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(8000, 90020, 50200, 90067, 90098, 90121,
+            90135);
 
     /** Path of cocounit-core in a Maven repository */
     private static final String CORE_REPOSITORY_PATH = "/pro/cyberyon/cocounit/cocounit-core/";
@@ -85,9 +90,9 @@ public final class Storer {
             + " SELECT 'SELECT * FROM \"' || TABLE_NAME || '\" USE INDEX (\"' || INDEX_NAME || '\")'"
             + " FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = 'PUBLIC'";
 
-    /** Only this session, and over half the file dead. */
+    /** Only this session, and chunks filled below the bound. */
     private static final String SELECT_IS_SPARSE = "SELECT COUNT(*) = 1 AND (SELECT CAST(SETTING_VALUE AS INT)"
-            + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < 50"
+            + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < %d"
             + " FROM INFORMATION_SCHEMA.SESSIONS";
 
     private static ClassLoader sDriverLoader;
@@ -178,7 +183,7 @@ public final class Storer {
                     saveDependencies(connection, testId, regData);
                     connection.commit();
                     // Its failure is the disk's: it warns like a failed save.
-                    compactIfSparse(connection);
+                    compactIfSparse(connection, 75);
                 }
                 return null;
             });
@@ -189,6 +194,7 @@ public final class Storer {
 
     /**
      * Returns the test classes, after deleting a damaged database.
+     * Compacts a file whose chunks are filled below 98%.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
@@ -199,6 +205,20 @@ public final class Storer {
                         + " runs every test and records their dependencies again.");
             } else {
                 turnOff(new IOException("the file is damaged (" + damage + ") and cannot be deleted"));
+            }
+        }
+        // Pages written before COMPRESS: only a full compaction bounds them.
+        // A just-compacted file reads 99: 98 skips it.
+        if (!mIsOff && mDatabase.length() > 0) {
+            try {
+                retry(() -> {
+                    try (Connection connection = open()) {
+                        compactIfSparse(connection, 98);
+                    }
+                    return null;
+                });
+            } catch (Exception | LinkageError ex) {
+                turnOff(ex);
             }
         }
         return selectNames("SELECT className FROM Test WHERE methodName = '' ORDER BY className");
@@ -303,16 +323,24 @@ public final class Storer {
     }
 
     /** Each save leaves dead chunks: the file would grow eightfold. */
-    private static void compactIfSparse(Connection connection) throws SQLException {
-        boolean isSparse;
-        try (Statement statement = connection.createStatement();
-                ResultSet result = statement.executeQuery(SELECT_IS_SPARSE)) {
-            isSparse = result.next() && result.getBoolean(1);
-        }
-        if (isSparse) {
-            try (Statement statement = connection.createStatement()) {
+    private static void compactIfSparse(Connection connection, int fillRateBound) throws SQLException {
+        String isSparse = String.format(Locale.ROOT, SELECT_IS_SPARSE, fillRateBound);
+        try (Statement statement = connection.createStatement()) {
+            if (!isSparse(statement, isSparse)) {
+                return;
+            }
+            // New sessions now wait; the re-check sees one opened meanwhile.
+            // Closing the connection ends the exclusive mode.
+            statement.execute("SET EXCLUSIVE 1");
+            if (isSparse(statement, isSparse)) {
                 statement.execute("SHUTDOWN COMPACT");
             }
+        }
+    }
+
+    private static boolean isSparse(Statement statement, String sql) throws SQLException {
+        try (ResultSet result = statement.executeQuery(sql)) {
+            return result.next() && result.getBoolean(1);
         }
     }
 

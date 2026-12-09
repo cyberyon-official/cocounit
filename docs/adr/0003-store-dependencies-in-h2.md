@@ -25,11 +25,14 @@ refuses a program that holds the file without `AUTO_SERVER` the same
 way, so each test JVM waits those 30 s before its warning.
 
 Each save leaves old chunks behind, which H2 frees only on a full
-compaction: a save compacts the file once more than half of it is dead
-and no other JVM holds it. Before the selection, Cocounit reads every
-table and index once. A damaged database, or one written by another
-H2 version, is deleted with a warning, and every test runs as on a
-first build. The old `.cocounit/cocounit.db` is never read.
+compaction. The file is compressed. A save compacts the file once more
+than a quarter of it is dead, and the build before its tests once more
+than 2% of it is: pages written uncompressed shrink only then. Either
+needs no other session to hold the file; a session that opens meanwhile
+waits. Before the selection, Cocounit reads every table and index once.
+A damaged database, or one written by another H2 version, is deleted
+with a warning, and every test runs as on a first build. The old
+`.cocounit/cocounit.db` is never read.
 
 H2 reads a `;` in the path as the start of its settings: a module whose
 path holds one gets a warning, and all its tests run.
