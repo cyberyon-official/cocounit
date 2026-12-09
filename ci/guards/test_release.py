@@ -1,4 +1,4 @@
-"""The release workflow's script, run on a local origin with a fake ./mvnw."""
+"""The release workflow's script, run on a local origin with a fake ./mvnw and gh."""
 import io
 import os
 import subprocess
@@ -14,7 +14,8 @@ import check  # noqa: E402
 
 WORKFLOW = check.ROOT / ".github" / "workflows" / "release.yml"
 SCRIPT = textwrap.dedent(WORKFLOW.read_text(encoding="utf-8").split("run: |\n", 1)[1])
-MAVEN_ARGS = "-B -V -ntp -P release clean deploy -DautoPublish=true -DwaitUntil=published"
+MAVEN_ARGS = ("-B -V -ntp -P release clean deploy -DskipTests -Dinvoker.skip=true -DautoPublish=true"
+              " -DwaitUntil=published -DwaitMaxTime=5400")
 
 
 def git(cwd, *args):
@@ -29,14 +30,16 @@ def marked_lines(repo, ref):
 class Release(unittest.TestCase):
     def setUp(self):
         env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C",
-               "GITHUB_ACTOR": "someone"}
+               "GITHUB_ACTOR": "someone", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_SHA": "c0ffee"}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def release(self, choice="patch", ref="refs/heads/main", version="1.1.1-SNAPSHOT", maven_exit=0,
-                tag_on_origin=False, main_moved=False):
-        """Returns (red, output, origin, refs of origin before the run, what Maven saw or None)."""
+                tag_on_origin=False, main_moved=False, build_runs=1):
+        """Returns (red, output, origin, refs of origin before the run, what Maven saw or None).
+
+        build_runs is the count of green Build runs gh answers; None makes gh fail."""
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         origin, work = Path(tmp.name, "origin.git"), Path(tmp.name, "work")
@@ -48,9 +51,15 @@ class Release(unittest.TestCase):
             (work / folder / "pom.xml").write_text(
                 f"<version>9</version>\n<{element}>{version}</{element}> <!-- CocounitVersion -->\n", newline="\n")
         (work / "mvnw").write_text(
-            "#!/bin/sh\n{ echo \"$@\"; echo \"$JAVA_TOOL_OPTIONS\"; grep CocounitVersion pom.xml; "
+            "#!/bin/sh\n{ echo \"$@\"; grep CocounitVersion pom.xml; "
             f"git ls-remote origin; }} > ../maven.log\nexit {maven_exit}\n", newline="\n")
         (work / "mvnw").chmod(0o755)
+        bin_dir = Path(tmp.name, "bin")
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(
+            "#!/bin/sh\necho \"$@\" > ../gh.log\n" + ("exit 1\n" if build_runs is None else f"echo {build_runs}\n"),
+            newline="\n")
+        (bin_dir / "gh").chmod(0o755)
         git(work, "add", "*pom.xml")
         git(work, "commit", "-qm", "start")
         git(work, "push", "-q", "origin", "main")
@@ -63,7 +72,8 @@ class Release(unittest.TestCase):
             git(other, "push", "-q", "origin", "main")
         before = git(origin, "ls-remote", ".")
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"NEXT": choice, "GITHUB_REF": ref}):
+        with mock.patch.dict(os.environ, {"NEXT": choice, "GITHUB_REF": ref,
+                                          "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}):
             red = check.run_steps([{"name": "release", "run": SCRIPT}], cwd=work, out=out)
         log = Path(tmp.name, "maven.log")
         return red, out.getvalue(), origin, before, log.read_text() if log.exists() else None
@@ -74,10 +84,8 @@ class Release(unittest.TestCase):
             with self.subTest(choice):
                 red, out, origin, before, maven = self.release(choice=choice)
                 self.assertEqual(red, [], out)
-                args, options, seen, *refs = maven.splitlines()
+                args, seen, *refs = maven.splitlines()
                 self.assertEqual(args, MAVEN_ARGS)
-                self.assertEqual(options.split(),
-                                 ["-Djdk.attach.allowAttachSelf=true", "-Djava.security.manager=allow"])
                 self.assertIn(">1.1.1<", seen)
                 self.assertEqual(refs, before.splitlines())
                 for ref, expected in (("v1.1.1", "1.1.1"), ("main", following)):
@@ -97,6 +105,18 @@ class Release(unittest.TestCase):
                     self.assertIn("Check the Portal", out)
                 else:
                     self.assertIsNone(maven)
+
+    def test_release_refused_until_build_passed_on_the_commit(self):
+        for case, build_runs in (("not green", 0), ("query fails", None)):
+            with self.subTest(case):
+                red, out, origin, before, maven = self.release(build_runs=build_runs)
+                self.assertEqual(red, ["release"])
+                self.assertIsNone(maven)
+                self.assertEqual(git(origin, "ls-remote", "."), before)
+                query = Path(origin.parent, "gh.log").read_text()
+                self.assertIn("/actions/workflows/build.yml/runs?head_sha=c0ffee&status=success", query)
+                self.assertIn("Build has not passed on c0ffee" if case == "not green"
+                              else "Cannot read the Build runs of c0ffee", out)
 
     def test_rejected_push_says_what_is_left(self):
         for rejected, pushed, fixture in (("refs/tags/v1.1.1", "main", {"tag_on_origin": True}),
