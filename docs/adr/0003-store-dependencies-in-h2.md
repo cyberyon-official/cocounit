@@ -16,9 +16,13 @@ other files, which only some options write. The `cocounit-core` jar
 embeds H2 2.2.224, the last H2 that runs on Java 8, in its own class
 loader, so projects keep their own H2.
 
-Several JVMs share the file through H2's `AUTO_SERVER` mode: the first
-JVM serves it to the others over TCP. That server listens on the
-loopback address only. A write interrupted by a concurrent write,
+Several JVMs share the file through H2's `AUTO_SERVER` mode: the JVM
+that holds the file serves it to the others over TCP. From `select` to
+the end of the build, the Maven JVM holds each module's file, so every
+test JVM is its client; it releases the file when the build ends,
+failed builds and mvnd included. Without `select`, the first JVM to
+open the file serves it. That server listens on the loopback address
+only. A write interrupted by a concurrent write,
 refused while another JVM takes the file's lock, or cut by the serving
 JVM leaving, runs again on a new connection, for 30 s plus one
 attempt: the bound is checked after each attempt. H2 refuses a
@@ -26,9 +30,10 @@ program that holds the file without `AUTO_SERVER` the same way, so
 each test JVM waits that long before its warning.
 
 Each save leaves old chunks behind, which H2 frees only on a full
-compaction. The file is compressed. A save compacts the file once more
-than a quarter of it is dead, and the build before its tests once more
-than 2% of it is: pages written uncompressed shrink only then. Either
+compaction. The file is compressed. A save compacts a file no build
+holds once more than a quarter of it is dead, and every `select` build,
+before it holds the file, once more than 2% of it is: pages written
+uncompressed shrink only then. Either
 needs no other session to hold the file; a session that opens meanwhile
 waits. Before the selection, Cocounit reads every table and index once.
 A damaged database, or one written by another H2 version, is deleted

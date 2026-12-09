@@ -17,6 +17,7 @@
 
 package pro.cyberyon.cocounit.maven;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -65,6 +66,10 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
         if (isAlreadyInvoked(mojo)) {
             return;
         }
+        // The agent stays attached: a module without select is left alone.
+        if (!hasField(BASEDIR_FIELD, mojo) || System.getProperty(excludesProperty(mojo)) == null) {
+            return;
+        }
 
         // Check if surefire version is supported.
         checkSurefireVersion(mojo);
@@ -98,6 +103,10 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
         return mojo.getClass().getName().equals(MavenNames.FAILSAFE_PLUGIN_BIN);
     }
     
+    private static String excludesProperty(Object mojo) throws Exception {
+        return internalProperty(EXCLUDES_INTERNAL_PROP, (File) getField(BASEDIR_FIELD, mojo));
+    }
+
     private static boolean isAlreadyInvoked(Object mojo) throws Exception {
         String key = Names.TOOL_NAME + System.identityHashCode(mojo);
         String value = System.getProperty(key);
@@ -177,7 +186,7 @@ public final class SurefireMojoInterceptor extends AbstractMojoInterceptor {
         // Get excludes set by the user (in pom.xml in Surefire).
         List<String> currentExcludes = getListField(EXCLUDES_FIELD, mojo);
         List<String> cocounitExcludes = new ArrayList<String>();
-        for (String exclude : System.getProperty(EXCLUDES_INTERNAL_PROP).replace("[", "").replace("]", "").split(",")) {
+        for (String exclude : System.getProperty(excludesProperty(mojo)).replace("[", "").replace("]", "").split(",")) {
             // Skip empty entries (e.g., when no class is excluded).
             if (!exclude.trim().isEmpty()) {
                 cocounitExcludes.add(exclude.trim());

@@ -47,7 +47,13 @@ public abstract class AbstractMojoInterceptor {
     protected static final String SET_ARG_LINE = "setArgLine";
     protected static final String GET_ARG_LINE = "getArgLine";
     protected static final String ARGLINE_FIELD = "argLine";
-    
+    protected static final String BASEDIR_FIELD = "basedir";
+
+    /** One key per module: a parallel build shares this JVM. */
+    public static String internalProperty(String name, File basedir) {
+        return name + "." + basedir;
+    }
+
     // UPDATES
 
     protected static String makeArgLine(Object mojo, Config.AgentMode junitMode, String currentArgLine)
@@ -57,7 +63,8 @@ public abstract class AbstractMojoInterceptor {
         String more = "-javaagent:" + agentAbsolutePath + "=mode=" + junitMode + ",";
 
         // Get argLine as prepared by Cocounit plugin.
-        String cocounitArgLine = System.getProperty(ARGLINE_INTERNAL_PROP);
+        String cocounitArgLine = System.getProperty(
+                internalProperty(ARGLINE_INTERNAL_PROP, (File) getField(BASEDIR_FIELD, mojo)));
         String newArgLine = currentArgLine == null || currentArgLine.equals("") ? cocounitArgLine : cocounitArgLine + " "
                 + currentArgLine;
         return more + newArgLine;

@@ -57,7 +57,7 @@ public final class Storer {
     private static final int LOCK_TIMEOUT_MS = 10000;
 
     /**
-     * AUTO_SERVER: the first JVM serves the file to the others.
+     * AUTO_SERVER: the JVM that holds the file serves the others.
      * COMPRESS: live pages as dense as compacted ones.
      */
     private static final String URL_SETTINGS = ";AUTO_SERVER=TRUE;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=" + LOCK_TIMEOUT_MS
@@ -94,6 +94,8 @@ public final class Storer {
     private static final String SELECT_IS_SPARSE = "SELECT COUNT(*) = 1 AND (SELECT CAST(SETTING_VALUE AS INT)"
             + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < %d"
             + " FROM INFORMATION_SCHEMA.SESSIONS";
+
+    private static final List<Connection> sHeld = new ArrayList<Connection>();
 
     private static ClassLoader sDriverLoader;
 
@@ -207,16 +209,9 @@ public final class Storer {
                 turnOff(new IOException("the file is damaged (" + damage + ") and cannot be deleted"));
             }
         }
-        // Pages written before COMPRESS: only a full compaction bounds them.
-        // A just-compacted file reads 99: 98 skips it.
-        if (!mIsOff && mDatabase.length() > 0) {
+        if (!mIsOff) {
             try {
-                retry(() -> {
-                    try (Connection connection = open()) {
-                        compactIfSparse(connection, 98);
-                    }
-                    return null;
-                });
+                compactAtBuildStart();
             } catch (Exception | LinkageError ex) {
                 turnOff(ex);
             }
@@ -276,7 +271,52 @@ public final class Storer {
         }
     }
 
+    /** Compacts a sparse file, then serves it until {@link #release}. */
+    public void hold() {
+        try {
+            compactAtBuildStart();
+            Connection connection = open();
+            try {
+                begin(connection);
+                connection.commit();
+            } catch (Exception ex) {
+                connection.close();
+                throw ex;
+            }
+            synchronized (Storer.class) {
+                sHeld.add(connection);
+            }
+        } catch (Exception | LinkageError ex) {
+            // The selection or the test JVMs warn once on this cause.
+        }
+    }
+
+    /** Closes every file {@link #hold} holds. */
+    public static synchronized void release() {
+        for (Connection connection : sHeld) {
+            try {
+                connection.close();
+            } catch (SQLException ex) {
+                // Closing is all that is left to do.
+            }
+        }
+        sHeld.clear();
+    }
+
     // INTERNAL
+
+    private void compactAtBuildStart() throws Exception {
+        // Pages written before COMPRESS: only a full compaction bounds them.
+        // A just-compacted file reads 99: 98 skips it.
+        if (mDatabase.length() > 0) {
+            retry(() -> {
+                try (Connection connection = open()) {
+                    compactIfSparse(connection, 98);
+                }
+                return null;
+            });
+        }
+    }
 
     private static void begin(Connection connection) throws IOException, SQLException {
         connection.setAutoCommit(false);
