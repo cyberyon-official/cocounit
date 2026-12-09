@@ -22,10 +22,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
+import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;
 
 /**
@@ -153,10 +155,12 @@ public class AffectedChecker {
         Storer storer = Config.createStorer();
         DependencyAnalyzer analyzer = Config.createDepenencyAnalyzer(storer);
 
-        // Find affected test classes.
-        for (String className : storer.loadTestClasses()) {
+        // Each open writes a chunk: one read for all classes.
+        List<String> testClasses = storer.loadTestClasses();
+        Map<String, Set<RegData>> dependencies = storer.loadClassDependencies();
+        for (String className : testClasses) {
             allClasses.add(className);
-            if (analyzer.isTestAffected(className, "")) {
+            if (analyzer.isAffected(dependencies.get(className))) {
                 affectedClasses.add(className);
             }
         }
