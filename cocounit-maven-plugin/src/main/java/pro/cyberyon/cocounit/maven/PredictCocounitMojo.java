@@ -35,8 +35,6 @@ public class PredictCocounitMojo extends StaticSelectCocounitMojo {
     private static final String NON_AFFECTED_PREFIX = "NonAffected::";
 
     public void execute() throws MojoExecutionException {
-        // Prepare initial list of options and set property.
-        System.setProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, getOptions());
         // Find non affected classes and print.
         List<String> nonAffectedClasses = computeNonAffectedClasses();
         for (String name : nonAffectedClasses) {

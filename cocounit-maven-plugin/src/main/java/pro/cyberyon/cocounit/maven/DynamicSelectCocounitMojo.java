@@ -17,19 +17,27 @@
 
 package pro.cyberyon.cocounit.maven;
 
+import org.apache.maven.execution.AbstractExecutionListener;
+import org.apache.maven.execution.ExecutionListener;
+import org.apache.maven.execution.MavenExecutionRequest;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
 
 import org.apache.maven.model.Plugin;
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.agent.AgentLoader;
 import pro.cyberyon.cocounit.agent.CocounitAgent;
+import pro.cyberyon.cocounit.data.Storer;
 
 /**
  * Implements selection process and integrates with Surefire.  This
@@ -40,6 +48,9 @@ import pro.cyberyon.cocounit.agent.CocounitAgent;
  */
 @Mojo(name = "select", defaultPhase = LifecyclePhase.PROCESS_TEST_CLASSES)
 public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
+
+    @Parameter(defaultValue = "${session}", readonly = true)
+    private MavenSession session;
 
     public void execute() throws MojoExecutionException {
         if (getSkipme()) {
@@ -58,6 +69,26 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         } else {
             executeThis();
         }
+        holdDatabase();
+    }
+
+    /** Releases the held files at build end: mvnd's JVM outlives it. */
+    static void releaseAtSessionEnd(MavenExecutionRequest request) {
+        ExecutionListener previous = request.getExecutionListener();
+        ExecutionListener delegate = previous == null ? new AbstractExecutionListener() : previous;
+        request.setExecutionListener((ExecutionListener) Proxy.newProxyInstance(
+                DynamicSelectCocounitMojo.class.getClassLoader(), new Class<?>[] { ExecutionListener.class },
+                (proxy, method, arguments) -> {
+                    try {
+                        return method.invoke(delegate, arguments);
+                    } catch (InvocationTargetException ex) {
+                        throw ex.getCause();
+                    } finally {
+                        if (method.getName().equals("sessionEnded")) {
+                            Storer.release();
+                        }
+                    }
+                }));
     }
 
     // INTERNAL
@@ -83,12 +114,21 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         // Try to attach agent that will modify Surefire.
         if (AgentLoader.loadCocounitAgent()) {
             // Prepare initial list of options and set property.
-            System.setProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, getOptions());
+            System.setProperty(AbstractMojoInterceptor.internalProperty(AbstractMojoInterceptor.ARGLINE_INTERNAL_PROP, basedir), getOptions());
             // Find non affected classes and set property.
             List<String> nonAffectedClasses = computeNonAffectedClasses();
-            System.setProperty(AbstractMojoInterceptor.EXCLUDES_INTERNAL_PROP, Arrays.toString(nonAffectedClasses.toArray(new String[0])));
+            System.setProperty(AbstractMojoInterceptor.internalProperty(AbstractMojoInterceptor.EXCLUDES_INTERNAL_PROP, basedir), Arrays.toString(nonAffectedClasses.toArray(new String[0])));
         } else {
             throw new MojoExecutionException("Cocounit cannot attach to the JVM, please specify Cocounit 'restore' explicitly.");
         }
+    }
+
+    /** Serves the file to the test JVMs; a module without tests gets none. */
+    private void holdDatabase() {
+        if (!isOn(Config.X_ENABLED_N) || !new File(project.getBuild().getTestOutputDirectory()).exists()) {
+            return;
+        }
+        releaseAtSessionEnd(session.getRequest());
+        new Storer(Config.createRootDir(parentdir)).hold();
     }
 }
