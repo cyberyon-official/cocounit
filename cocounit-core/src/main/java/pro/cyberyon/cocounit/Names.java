@@ -28,6 +28,12 @@ public final class Names {
     // Configuration.
     public static final String COCOUNIT_ROOT_DIR_NAME = ".cocounit";
 
+    /** H2 database name, beside the root directory */
+    public static final String DATABASE_NAME = "cocounit";
+
+    /** H2 database file */
+    public static final String DATABASE_FILE_NAME = DATABASE_NAME + ".mv.db";
+
     /** Directory (inside root directory) for instrumented files */
     public static final String INSTRUMENTED_CLASSES_DIR_NAME = "bank";
 

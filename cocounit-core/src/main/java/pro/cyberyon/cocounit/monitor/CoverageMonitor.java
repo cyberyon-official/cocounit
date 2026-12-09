@@ -18,6 +18,7 @@
 package pro.cyberyon.cocounit.monitor;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
@@ -62,6 +63,10 @@ public final class CoverageMonitor {
     /** Local of temporary files on Unit */
     private static final String TMP_FILE_PREFIX = "file:/tmp/";
     private static final String TMP_JAR_PREFIX = "jar:file:/tmp/";
+
+    /** H2's own files: org.h2.engine.Constants.SUFFIX_*, and .<id>.temp.db */
+    private static final List<String> DATABASE_FILE_SUFFIXES = Arrays.asList(".mv.db", ".lock.db", ".trace.db",
+            ".mv.db.tempFile", ".mv.db.newFile", ".mv.db.temp");
 
     /** Windows counterpart of /tmp; null on other systems */
     private static final String WINDOWS_TMP_DIR = File.separatorChar == '/' ? null : System.getenv("TMP");
@@ -514,11 +519,31 @@ public final class CoverageMonitor {
         // On Windows, devices and named pipes start with \\.\ (like /dev/)
         return (absolutePath.contains(Config.ROOT_DIR_V)
                 || absolutePath.contains(File.separator + Names.COCOUNIT_ROOT_DIR_NAME)
+                // H2's own threads read them, off Storer's stack.
+                || isDatabaseFileName(new File(absolutePath).getName()) && isBesideRootDir(new File(absolutePath))
                 || absolutePath.contains("junitvmwatcher")
                 // || absolutePath.endsWith(".class")
                 || absolutePath.startsWith("/dev/")
                 || absolutePath.startsWith("\\\\.\\")
                 || (WINDOWS_TMP_DIR != null && absolutePath.startsWith(WINDOWS_TMP_DIR)));
+    }
+
+    private static boolean isDatabaseFileName(String name) {
+        if (!name.startsWith(Names.DATABASE_NAME + ".")) {
+            return false;
+        }
+        String suffix = name.substring(Names.DATABASE_NAME.length());
+        return DATABASE_FILE_SUFFIXES.contains(suffix) || suffix.endsWith(".temp.db");
+    }
+
+    /** H2 opens its files through their canonical path. */
+    private static boolean isBesideRootDir(File file) {
+        try {
+            return file.getCanonicalFile().getParentFile()
+                    .equals(new File(Config.ROOT_DIR_V).getCanonicalFile().getParentFile());
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     private static boolean filterURL(String externalForm) {
