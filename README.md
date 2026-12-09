@@ -364,8 +364,8 @@ the version that follows: after `1.1.1`, `patch` gives `1.1.2-SNAPSHOT`,
 `minor` `1.2.0-SNAPSHOT` and `major` `2.0.0-SNAPSHOT`. The run starts
 only on a commit whose `Build` workflow passed, so it uploads the
 release without running the tests again. It waits up to 90 minutes
-until the Portal says the release is published, then pushes tag
-`v<version>` and the next version on every line marked
+until the Portal validates the upload, not until it publishes it, then
+pushes tag `v<version>` and the next version on every line marked
 `CocounitVersion` to `main`.
 
 When a run fails:
@@ -375,18 +375,22 @@ When a run fails:
 - When it cannot read the `Build` runs, it says so and pushes
   nothing. Check the job's `actions: read` permission, then start
   again.
-- Before the publication, it pushes nothing and says to check the
+- Before the validation, it pushes nothing and says to check the
   Portal. On central.sonatype.com, drop a failed deployment, fix the
-  cause and start again. A deployment the Portal publishes after the
+  cause and start again. A deployment the Portal validates after the
   run gave up needs by hand the tag and the next version the run would
   have pushed. Check the Portal the same way after a cancelled run.
-- After the publication, it says so, and its `git push` lines show
+- After the validation, it says so, and its `git push` lines show
   which ref reached `origin`. A ref missing there existed only on
   the runner, so you redo it. A missing tag goes on the commit that sets
   the released version, named in the error. A missing `main` (a commit
   pushed to `main` during the run rejects it) gets the next version by
   hand. When both are missing, set the released version on `main`, tag
   it, then set the next version.
+
+Central publishes the validated deployment by itself, so the artefacts
+can appear on Central a few minutes after the tag. When Central fails
+after validating, publish the deployment again from the Central Portal.
 
 ## Credits
 
