@@ -6,7 +6,8 @@ def project = sample('database')
 def application = new File(project, 'application')
 def lock = new File(application, 'cocounit.lock.db')
 def shared = new File(project, 'library/src/main/java/p/Shared.java')
-step(project, 0, 3, '-DforkCount=3', '-DreuseForks=false', 'clean', 'test')
+// One test JVM: the kill below is the scenario.
+step(project, 0, 3, 'clean', 'test')
 
 def classpath = [GroovySystem, Storer].collect { new File(it.getProtectionDomain().getCodeSource().getLocation().toURI()).path }
 def writer = new ProcessBuilder(System.getProperty('java.home') + '/bin/java', '-cp', classpath.join(File.pathSeparator),
