@@ -6,7 +6,7 @@
   <parent>
     <groupId>pro.cyberyon.cocounit</groupId>
     <artifactId>cocounit-parent</artifactId>
-    <version>2.0.1-SNAPSHOT</version> <!-- CocounitVersion -->
+    <version>2.0.1</version> <!-- CocounitVersion -->
   </parent>
 
   <artifactId>cocounit-core</artifactId>
