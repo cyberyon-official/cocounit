@@ -59,14 +59,14 @@ public final class Storer {
     private static final String URL_SETTINGS = ";AUTO_SERVER=TRUE;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=" + LOCK_TIMEOUT_MS
             + ";NON_KEYWORDS=VALUE;MAX_COMPACT_TIME=0";
 
-    /** Concurrent writes (23505 to 90131), then a lost serving JVM. */
-    private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 90067, 90098,
-            90121);
+    /** Concurrent writes, lock takeover, then a lost serving JVM. */
+    private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 8000, 90020,
+            90067, 90098, 90121);
 
     private static final long RETRY_PAUSE_MS = 50;
 
     /** Open without AUTO_SERVER, locked, or a lost serving JVM. */
-    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(90020, 50200, 90067, 90098, 90121);
+    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(8000, 90020, 50200, 90067, 90098, 90121);
 
     /** Path of cocounit-core in a Maven repository */
     private static final String CORE_REPOSITORY_PATH = "/pro/cyberyon/cocounit/cocounit-core/";

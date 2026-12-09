@@ -1,7 +1,7 @@
 # Tests
 
 - **A test proves a behaviour, not an implementation.** It survives a refactor that changes nothing observable.
-- **A test is deterministic.** No sleep, no real clock, no network, no dependency on execution order: clock and randomness are injected.
+- **A test is deterministic.** No sleep, no real clock, no network, no dependency on execution order: clock and randomness are injected. One exception: a core integration test of a race between JVMs on H2's lock file sets the file's clock and holds the lock for a bounded time, since H2 reads both from the file system.
 - **One fake per interface, shared by every test.** Two doubles of the same port diverge.
 - **The name says the bug that would slip through if it broke.**
 - **Every need of an issue has its test**; a behaviour a Maven user can see also has its end-to-end test (see Layers).
