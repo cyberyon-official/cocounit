@@ -128,30 +128,8 @@ public class StorerIT {
             File rootDir = Config.createRootDir(new File(folder, children + "jvms"));
             File database = new File(rootDir.getParentFile(), "cocounit.mv.db");
             for (int round = 0; round < (children == 1 ? 6 : 3); round++) {
-                List<Process> processes = new ArrayList<Process>();
-                for (int child = 0; child < children; child++) {
-                    processes.add(new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-cp",
-                            System.getProperty("java.class.path"), StorerIT.class.getName(), rootDir.getPath(),
-                            String.valueOf(round), String.valueOf(child * 40 / children),
-                            String.valueOf((child + 1) * 40 / children))
-                            .redirectErrorStream(true).redirectOutput(new File(folder, "child" + child + ".txt"))
-                            .start());
-                }
-                try {
-                    for (int child = 0; child < children; child++) {
-                        Process process = processes.get(child);
-                        Assertions.assertTrue(process.waitFor(5, TimeUnit.MINUTES),
-                                "child " + child + " of round " + round + " never exited");
-                        String output = new String(
-                                Files.readAllBytes(new File(folder, "child" + child + ".txt").toPath()),
-                                StandardCharsets.UTF_8);
-                        Assertions.assertEquals(0, process.exitValue(), output);
-                        Assertions.assertFalse(children == 1 && output.contains("WARNING: Cocounit"), output);
-                    }
-                } finally {
-                    for (Process process : processes) {
-                        process.destroyForcibly().waitFor();
-                    }
+                for (String output : saveRound(rootDir, children, round)) {
+                    Assertions.assertFalse(children == 1 && output.contains("WARNING: Cocounit"), output);
                 }
 
                 double ratio = sizeOverCompacted(database);
@@ -162,6 +140,61 @@ public class StorerIT {
         for (int i = 0; i < 40; i++) {
             Assertions.assertEquals(100, storer.load("p.Test" + i, "").size(), "p.Test" + i);
         }
+    }
+
+    @Test
+    public void aHeldFileKeepsEverySaveOfConcurrentJvms() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        File lock = new File(folder, "cocounit.lock.db");
+        try {
+            new Storer(rootDir).hold();
+            Assertions.assertTrue(lock.exists(), "nothing holds the file");
+            // Three JVMs without a holder warned in 1 run of 3 only.
+            for (int round = 0; round < 3; round++) {
+                for (String output : saveRound(rootDir, 8, round)) {
+                    Assertions.assertFalse(output.contains("WARNING: Cocounit"), output);
+                }
+            }
+            Storer storer = new Storer(rootDir);
+            for (int i = 0; i < 40; i++) {
+                Assertions.assertEquals(100, storer.load("p.Test" + i, "").size(), "p.Test" + i);
+            }
+        } finally {
+            Storer.release();
+        }
+
+        Assertions.assertFalse(lock.exists());
+        openAsAnotherJvm(";IFEXISTS=TRUE").close();
+    }
+
+    /** Runs a round of test JVMs that split 40 classes; returns their outputs. */
+    private List<String> saveRound(File rootDir, int children, int round) throws Exception {
+        List<Process> processes = new ArrayList<Process>();
+        for (int child = 0; child < children; child++) {
+            processes.add(new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-cp",
+                    System.getProperty("java.class.path"), StorerIT.class.getName(), rootDir.getPath(),
+                    String.valueOf(round), String.valueOf(child * 40 / children),
+                    String.valueOf((child + 1) * 40 / children))
+                    .redirectErrorStream(true).redirectOutput(new File(folder, "child" + child + ".txt"))
+                    .start());
+        }
+        List<String> outputs = new ArrayList<String>();
+        try {
+            for (int child = 0; child < children; child++) {
+                Process process = processes.get(child);
+                Assertions.assertTrue(process.waitFor(5, TimeUnit.MINUTES),
+                        "child " + child + " of round " + round + " never exited");
+                String output = new String(Files.readAllBytes(new File(folder, "child" + child + ".txt").toPath()),
+                        StandardCharsets.UTF_8);
+                Assertions.assertEquals(0, process.exitValue(), output);
+                outputs.add(output);
+            }
+        } finally {
+            for (Process process : processes) {
+                process.destroyForcibly().waitFor();
+            }
+        }
+        return outputs;
     }
 
     @Test

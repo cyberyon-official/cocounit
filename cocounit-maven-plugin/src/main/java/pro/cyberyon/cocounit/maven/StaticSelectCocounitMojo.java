@@ -148,7 +148,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
     }
 
-    private boolean isOn(String option) {
+    protected boolean isOn(String option) {
         return Boolean.parseBoolean(Config.unpackOptions(getOptions()).getProperty(option));
     }
 
