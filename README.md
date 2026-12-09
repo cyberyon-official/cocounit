@@ -361,13 +361,20 @@ published on a key server, and these repository secrets:
 
 On GitHub, open Actions › Release › Run workflow from `main` and choose
 the version that follows: after `1.1.1`, `patch` gives `1.1.2-SNAPSHOT`,
-`minor` `1.2.0-SNAPSHOT` and `major` `2.0.0-SNAPSHOT`. The run tests and
-uploads the release, waits until the Portal says it is published, then
-pushes tag `v<version>` and the next version on every line marked
+`minor` `1.2.0-SNAPSHOT` and `major` `2.0.0-SNAPSHOT`. The run starts
+only on a commit whose `Build` workflow passed, so it uploads the
+release without running the tests again. It waits up to 90 minutes
+until the Portal says the release is published, then pushes tag
+`v<version>` and the next version on every line marked
 `CocounitVersion` to `main`.
 
 When a run fails:
 
+- When `Build` has not passed on the commit, it says so and pushes
+  nothing. Wait for `Build` to pass, or fix it, then start again.
+- When it cannot read the `Build` runs, it says so and pushes
+  nothing. Check the job's `actions: read` permission, then start
+  again.
 - Before the publication, it pushes nothing and says to check the
   Portal. On central.sonatype.com, drop a failed deployment, fix the
   cause and start again. A deployment the Portal publishes after the
