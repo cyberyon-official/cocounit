@@ -27,9 +27,13 @@ import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.Driver;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,6 +45,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
@@ -48,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
+import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.util.Types;
 
 public class StorerIT {
@@ -112,6 +118,133 @@ public class StorerIT {
             for (int j = 0; j < 20; j++) {
                 Assertions.assertEquals(10, storer.load("p.Writer" + i + "Test" + j, "").size());
             }
+        }
+    }
+
+    @Test
+    public void rewrittenSavesKeepTheFileNearItsCompactedSize() throws Exception {
+        // Several JVMs stall on H2's lock: size bound only.
+        for (int children : new int[] { 1, 3 }) {
+            File rootDir = Config.createRootDir(new File(folder, children + "jvms"));
+            File database = new File(rootDir.getParentFile(), "cocounit.mv.db");
+            for (int round = 0; round < (children == 1 ? 6 : 3); round++) {
+                List<Process> processes = new ArrayList<Process>();
+                for (int child = 0; child < children; child++) {
+                    processes.add(new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-cp",
+                            System.getProperty("java.class.path"), StorerIT.class.getName(), rootDir.getPath(),
+                            String.valueOf(round), String.valueOf(child * 40 / children),
+                            String.valueOf((child + 1) * 40 / children))
+                            .redirectErrorStream(true).redirectOutput(new File(folder, "child" + child + ".txt"))
+                            .start());
+                }
+                try {
+                    for (int child = 0; child < children; child++) {
+                        Process process = processes.get(child);
+                        Assertions.assertTrue(process.waitFor(5, TimeUnit.MINUTES),
+                                "child " + child + " of round " + round + " never exited");
+                        String output = new String(
+                                Files.readAllBytes(new File(folder, "child" + child + ".txt").toPath()),
+                                StandardCharsets.UTF_8);
+                        Assertions.assertEquals(0, process.exitValue(), output);
+                        Assertions.assertFalse(children == 1 && output.contains("WARNING: Cocounit"), output);
+                    }
+                } finally {
+                    for (Process process : processes) {
+                        process.destroyForcibly().waitFor();
+                    }
+                }
+
+                double ratio = sizeOverCompacted(database);
+                Assertions.assertTrue(ratio <= 1.5, children + " JVMs, round " + round + ": " + ratio);
+            }
+        }
+        Storer storer = new Storer(Config.createRootDir(new File(folder, "1jvms")));
+        for (int i = 0; i < 40; i++) {
+            Assertions.assertEquals(100, storer.load("p.Test" + i, "").size(), "p.Test" + i);
+        }
+    }
+
+    @Test
+    public void theNextBuildCompactsAFileWrittenUncompressed() throws Exception {
+        // Close-time compaction packs the chunks in place, still uncompressed.
+        try (Connection older = openAsAnotherJvm(";MAX_COMPACT_TIME=60000;NON_KEYWORDS=VALUE");
+                Statement statement = older.createStatement()) {
+            statement.execute(new String(FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql")),
+                    StandardCharsets.UTF_8));
+            // Packed by the close up to about 2000 rows only.
+            statement.execute("INSERT INTO Test(className, methodName) SELECT 'p.' || REPEAT('Name', 20)"
+                    + " || RAWTOHEX(HASH('SHA-256', CAST(X AS VARCHAR))), '' FROM SYSTEM_RANGE(1, 2000)");
+        }
+        int fillRate = 100;
+        try (Connection older = openAsAnotherJvm(";MAX_COMPACT_TIME=0;NON_KEYWORDS=VALUE");
+                Statement statement = older.createStatement()) {
+            // One row at a time, until the build start's bound.
+            for (int id = 1; fillRate >= 98 && id <= 2000; id++) {
+                statement.execute("UPDATE Test SET failing = 1 WHERE id = " + id);
+                statement.execute("CHECKPOINT");
+                try (ResultSet result = statement.executeQuery("SELECT SETTING_VALUE"
+                        + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE'")) {
+                    Assertions.assertTrue(result.next());
+                    fillRate = result.getInt(1);
+                }
+            }
+        }
+        File rootDir = Config.createRootDir(new File(folder, "module"));
+        File database = new File(rootDir.getParentFile(), "cocounit.mv.db");
+        Files.createDirectories(database.toPath().getParent());
+        Files.move(new File(folder, "cocounit.mv.db").toPath(), database.toPath());
+        // The case a save's bound of 75 leaves grown.
+        Assertions.assertTrue(fillRate >= 75 && fillRate < 98, "fill rate " + fillRate);
+        Assertions.assertTrue(sizeOverCompacted(database) > 1.5, "the older file is already compact");
+
+        Assertions.assertEquals(2000, new Storer(rootDir).loadTestClasses().size());
+
+        double ratio = sizeOverCompacted(database);
+        Assertions.assertTrue(ratio <= 1.5, String.valueOf(ratio));
+    }
+
+    @Test
+    public void aNoChangeBuildLeavesACompactedFileAlone() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        // Compacted to 2.5 MB, it reads fill rate 99.
+        main(new String[] { rootDir.getPath(), "0", "0", "400" });
+        Assertions.assertTrue(buildStartCompacts(rootDir), "the saved file was not compacted");
+
+        Assertions.assertFalse(buildStartCompacts(rootDir), "a no-change build compacted");
+
+        Assertions.assertEquals(100, new Storer(rootDir).load("p.Test399", "").size());
+    }
+
+    /** Whether a build start writes H2's compaction file. */
+    private static boolean buildStartCompacts(File rootDir) throws Exception {
+        File tempFile = new File(rootDir.getParentFile(), "cocounit.mv.db.tempFile");
+        AtomicBoolean seen = new AtomicBoolean();
+        Thread watcher = new Thread(() -> {
+            while (!seen.get() && !Thread.currentThread().isInterrupted()) {
+                seen.set(tempFile.exists());
+            }
+        });
+        watcher.start();
+        try {
+            new Storer(rootDir).loadTestClasses();
+        } finally {
+            watcher.interrupt();
+            watcher.join();
+        }
+        return seen.get();
+    }
+
+    /** A round's test JVM: rootDir, round, first and end class. */
+    public static void main(String[] args) {
+        Storer storer = new Storer(new File(args[0]));
+        int round = Integer.parseInt(args[1]);
+        for (int i = Integer.parseInt(args[2]); i < Integer.parseInt(args[3]); i++) {
+            Set<RegData> dependencies = new HashSet<RegData>();
+            for (int j = 0; j < 100; j++) {
+                String checksum = j % 10 == 0 ? "round" + round : "1";
+                dependencies.add(new RegData("file:/p/Dependency" + i + "_" + j + ".class", checksum));
+            }
+            storer.save("p.Test" + i, "", dependencies);
         }
     }
 
@@ -255,6 +388,16 @@ public class StorerIT {
                 return dependencies.size();
             }
         };
+    }
+
+    /** The file's size over that of a compacted copy. */
+    private double sizeOverCompacted(File database) throws Exception {
+        File copy = new File(folder, "cocounit.mv.db");
+        Files.copy(database.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        try (Connection compacting = openAsAnotherJvm(";IFEXISTS=TRUE")) {
+            compacting.createStatement().execute("SHUTDOWN COMPACT");
+        }
+        return (double) database.length() / copy.length();
     }
 
     /** Opens the database as another JVM, through another class loader. */
