@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
@@ -74,7 +75,8 @@ public class AffectedChecker {
             Config.loadConfig();
         }
 
-        List<String> nonAffectedClasses = findNonAffectedClasses(coverageDirName, allClasses, affectedClasses);
+        List<String> nonAffectedClasses = findNonAffectedClasses(coverageDirName, allClasses, affectedClasses,
+                line -> { });
         
         // Print non affected classes.
         printNonAffectedClasses(allClasses, affectedClasses, nonAffectedClasses, mode);
@@ -91,7 +93,7 @@ public class AffectedChecker {
      * @return List of non-affected test classes.
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options) {
-        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>());
+        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>(), line -> { });
     }
 
     /**
@@ -106,14 +108,16 @@ public class AffectedChecker {
      * @param affectedClasses
      *            Receives the (binary) names of the affected test
      *            classes that have collected dependencies
+     * @param debugLog
+     *            Receives the count and time of the computed checksums
      * @return List of non-affected test classes (in the format of the
      *         excludes of Ant and Maven, e.g., p/ATest.java).
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options,
-            Set<String> affectedClasses) {
+            Set<String> affectedClasses, Consumer<String> debugLog) {
         String rootDir = loadRootDir(workingDirectory, options).getPath();
         return formatNonAffectedClassesForAntAndMaven(
-                findNonAffectedClasses(rootDir, new HashSet<String>(), affectedClasses));
+                findNonAffectedClasses(rootDir, new HashSet<String>(), affectedClasses, debugLog));
     }
 
     /**
@@ -150,7 +154,7 @@ public class AffectedChecker {
     }
 
     private static List<String> findNonAffectedClasses(String depsDirName, Set<String> allClasses,
-            Set<String> affectedClasses) {
+            Set<String> affectedClasses, Consumer<String> debugLog) {
         Config.ROOT_DIR_V = depsDirName;
         Storer storer = Config.createStorer();
         DependencyAnalyzer analyzer = Config.createDepenencyAnalyzer(storer);
@@ -164,6 +168,7 @@ public class AffectedChecker {
                 affectedClasses.add(className);
             }
         }
+        debugLog.accept("Maven-side selection, " + analyzer.describeChecksums());
 
         // Find test classes that are not affected.
         List<String> nonAffectedClasses = new ArrayList<String>(new HashSet<String>(allClasses));

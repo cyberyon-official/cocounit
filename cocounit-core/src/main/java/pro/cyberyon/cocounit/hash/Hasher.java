@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.Adler32;
 import java.util.zip.CRC32;
 import java.util.zip.Checksum;
@@ -60,6 +61,10 @@ public class Hasher {
 
     /** Flag to indicate that semantic hashing is on */
     protected final boolean mIsSemanticHashing;
+
+    private int mComputedChecksums;
+
+    private long mChecksumNanos;
 
     /**
      * Constructor.
@@ -173,12 +178,27 @@ public class Hasher {
      * Hashes file content. Note that the name must be spec (as defined in URL).
      */
     public synchronized String hashURL(String externalForm) {
+        boolean isComputed = !path2Hash.containsKey(externalForm);
+        long start = System.nanoTime();
+        String hash = ERR_HASH;
         try {
-            return hashURL(new URL(externalForm), externalForm);
+            hash = hashURL(new URL(externalForm), externalForm);
         } catch (MalformedURLException e) {
             e.printStackTrace();
         }
-        return ERR_HASH;
+        if (isComputed) {
+            mComputedChecksums++;
+            mChecksumNanos += System.nanoTime() - start;
+        }
+        return hash;
+    }
+
+    /**
+     * Describes the checksums {@link #hashURL(String)} computed, cache hits excluded.
+     */
+    public synchronized String describeChecksums() {
+        return "checksums computed: " + mComputedChecksums + " in "
+                + TimeUnit.NANOSECONDS.toMillis(mChecksumNanos) + " ms";
     }
     
     /**

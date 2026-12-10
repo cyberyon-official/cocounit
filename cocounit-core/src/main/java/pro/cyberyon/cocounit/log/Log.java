@@ -51,13 +51,8 @@ public final class Log {
                     w("Was unable to create log file");
                     return;
                 }
+                // No close hook: hooks run unordered, later lines would vanish.
                 pwFile = new PrintWriter(file);
-                Runtime.getRuntime().addShutdownHook(new Thread() {
-                        @Override
-                        public void run() {
-                            pwFile.close();
-                        }
-                    });
             } catch (FileNotFoundException ex) {
                 ex.printStackTrace();
             }
