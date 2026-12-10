@@ -71,6 +71,11 @@ public final class Cocounit {
         this.mTestLock = new ReentrantLock();
         this.mIsForceall = Config.FORCE_ALL_V;
         this.mIsForcefailing = Config.FORCE_FAILING_V;
+        if (mIsEnabled && !mIsForceall && Config.DEBUG_V) {
+            // Log writes to the native stderr, which Surefire still prints then.
+            Runtime.getRuntime().addShutdownHook(new Thread(
+                    () -> Log.d("Test-JVM selection,", mDependencyAnalyzer.describeChecksums())));
+        }
     }
     
     /**

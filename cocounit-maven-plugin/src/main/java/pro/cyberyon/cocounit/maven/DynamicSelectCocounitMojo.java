@@ -27,6 +27,7 @@ import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
@@ -52,6 +53,10 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
     @Parameter(defaultValue = "${session}", readonly = true)
     private MavenSession session;
 
+    /** The compiler's own property, read to warn on whole-module recompiles. */
+    @Parameter(property = "maven.compiler.useIncrementalCompilation", defaultValue = "true", readonly = true)
+    private String useIncrementalCompilation;
+
     public void execute() throws MojoExecutionException {
         if (getSkipme()) {
             getLog().info("Cocounit is skipped.");
@@ -60,6 +65,21 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         if (getSkipTests()) {
             getLog().info("Tests are skipped.");
             return;
+        }
+        Plugin compiler = lookupPlugin("org.apache.maven.plugins:maven-compiler-plugin");
+        if (compiler != null && !"pom".equals(project.getPackaging())) {
+            PluginExecution compile = compiler.getExecutionsAsMap().get("default-compile");
+            String configured = compile == null ? null : extractParamValue(compile, "useIncrementalCompilation");
+            if (configured == null) {
+                configured = extractParamValue(compiler, "useIncrementalCompilation");
+            }
+            String value = configured != null ? configured : useIncrementalCompilation;
+            if (!"false".equalsIgnoreCase(value.trim())) {
+                getLog().warn("Cocounit is designed for incremental compilation, but maven-compiler-plugin"
+                        + " recompiles the whole module on any change. Set useIncrementalCompilation to false"
+                        + " to recompile only the changed sources: the dependents of a changed class"
+                        + " (inlined constants, changed signatures) are then not recompiled.");
+            }
         }
 
         checkIfCocounitDirCanBeCreated();

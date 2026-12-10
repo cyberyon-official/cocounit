@@ -200,7 +200,8 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             String options = getOptions() + ",debug.mode=NONE";
             // Surefire runs the test JVM in basedir by default.
             nonAffectedClasses = new ArrayList<String>(
-                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses));
+                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses,
+                        line -> getLog().debug("Cocounit: " + line)));
 
             // Do not exclude recently failing tests if appropriate
             // argument is provided.

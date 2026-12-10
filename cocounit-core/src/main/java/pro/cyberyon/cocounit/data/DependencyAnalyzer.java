@@ -205,6 +205,13 @@ public final class DependencyAnalyzer {
         return regData == null || regData.size() == 0 || hasHashChanged(regData);
     }
 
+    /**
+     * Describes the checksums the checks of this analyzer computed.
+     */
+    public String describeChecksums() {
+        return mHasher.describeChecksums();
+    }
+
     // INTERNAL
 
     /**
