@@ -336,26 +336,38 @@ public final class Storer {
                 PreparedStatement selectSegment = connection.prepareStatement(
                     "SELECT id FROM Segment WHERE parentId IS NOT DISTINCT FROM ? AND name = ?");
                 PreparedStatement insertFile = connection.prepareStatement(
-                    "MERGE INTO File(segmentId, name, kind) KEY(segmentId, name) VALUES (?, ?, ?)");
+                    "MERGE INTO File(segmentId, name, kind) KEY(segmentId, name)"
+                    + " SELECT * FROM UNNEST(?, ?, ?)");
                 PreparedStatement insertChecksum = connection.prepareStatement(
                     "MERGE INTO Checksum(fileId, value) KEY(fileId, value)"
-                    + " SELECT id, ?3 FROM File WHERE segmentId = ?1 AND name = ?2");
+                    + " SELECT File.id, saved.checksum FROM UNNEST(?, ?, ?) AS saved(segmentId, name, checksum)"
+                    + " JOIN File ON File.segmentId = saved.segmentId AND File.name = saved.name");
                 PreparedStatement insertDependency = connection.prepareStatement(
-                    "INSERT INTO Dependency(testId, checksumId) SELECT ?4, Checksum.id"
-                    + " FROM File JOIN Checksum ON Checksum.fileId = File.id"
-                    + " WHERE File.segmentId = ?1 AND File.name = ?2 AND Checksum.value = ?3")) {
+                    "INSERT INTO Dependency(testId, checksumId) SELECT ?, Checksum.id"
+                    + " FROM UNNEST(?, ?, ?) AS saved(segmentId, name, checksum)"
+                    + " JOIN File ON File.segmentId = saved.segmentId AND File.name = saved.name"
+                    + " JOIN Checksum ON Checksum.fileId = File.id AND Checksum.value = saved.checksum")) {
+            Integer[] fileSegmentIds = new Integer[regData.size()];
+            String[] names = new String[fileSegmentIds.length];
+            String[] kinds = new String[fileSegmentIds.length];
+            String[] checksums = new String[fileSegmentIds.length];
+            int i = 0;
             for (RegData regDatum : regData) {
                 String url = regDatum.getURLExternalForm();
                 for (Map.Entry<String, String> root : mRoots.entrySet()) {
                     url = url.replace(root.getValue(), root.getKey());
                 }
                 int slash = url.lastIndexOf('/');
-                String name = url.substring(slash + 1);
-                int segmentId = saveSegment(insertSegment, selectSegment, segmentIds, url.substring(0, slash));
-                bind(insertFile, segmentId, name, name.endsWith(".class") ? "CLASS" : "DATA").executeUpdate();
-                bind(insertChecksum, segmentId, name, regDatum.getHash()).executeUpdate();
-                bind(insertDependency, segmentId, name, regDatum.getHash(), testId).executeUpdate();
+                names[i] = url.substring(slash + 1);
+                fileSegmentIds[i] = saveSegment(insertSegment, selectSegment, segmentIds, url.substring(0, slash));
+                kinds[i] = names[i].endsWith(".class") ? "CLASS" : "DATA";
+                checksums[i] = regDatum.getHash();
+                i++;
             }
+            // Each statement is one round trip to a holding JVM.
+            bind(insertFile, fileSegmentIds, names, kinds).executeUpdate();
+            bind(insertChecksum, fileSegmentIds, names, checksums).executeUpdate();
+            bind(insertDependency, testId, fileSegmentIds, names, checksums).executeUpdate();
         }
     }
 
