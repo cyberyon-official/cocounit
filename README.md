@@ -330,7 +330,10 @@ Add `-Djava.security.manager=allow` to `JAVA_TOOL_OPTIONS` on Java 18
 to 23 (it must not be used from Java 24, where the tests that record
 file dependencies are skipped).  The build targets Java 8
 bytecode; `.github/workflows/build.yml` builds and runs all
-integration tests with Java 8, 11, 17, 21, and 25.
+integration tests with Java 8, 11, 17, 21, and 25. A push to `main`
+whose tree already passed `Build` (an up-to-date pull request) skips
+that matrix and concludes `Build` green at once, which still certifies
+the commit for `Release`.
 
 Tested combinations: Maven 3.9; JUnit 3.8.2, 4.13.2, 5.3.2, 5.9.3,
 5.11.4, and 6.0.3 (Java 17+); Surefire 2.22.2, 3.0.0, and 3.5.2 for
