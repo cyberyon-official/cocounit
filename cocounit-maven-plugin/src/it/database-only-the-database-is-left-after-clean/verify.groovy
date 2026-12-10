@@ -12,6 +12,7 @@ assert !dotCocounit.exists()
 assert !database.exists()
 def before = project.list() as Set
 step(project, 1, 4, '-Dcocounit.forcefailing=true', 'clean', 'test')
+assert sizeOverCompacted(database) <= 1.5
 
 assert (project.list() as Set) - before == ['cocounit.mv.db', 'target'] as Set
 

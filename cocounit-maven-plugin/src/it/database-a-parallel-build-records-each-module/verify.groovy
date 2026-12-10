@@ -18,6 +18,7 @@ def output = step(project, 0, 15, *arguments)
 ['child1': 'C', 'child2': 'A'].each { child, name ->
     def recorded = query(new File(project, "$child/cocounit.mv.db"), 'SELECT className FROM Test')
     assert recorded.sort() == (['p.' + name + 'Test'] + (0..3).collect { "p.Many${name}${it}Test".toString() }).sort(): recorded
+    assert sizeOverCompacted(new File(project, "$child/cocounit.mv.db")) <= 1.5
 }
 step(project, 0, 0, *arguments)
 true
