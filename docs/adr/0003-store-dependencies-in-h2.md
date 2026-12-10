@@ -31,9 +31,10 @@ each test JVM waits that long before its warning.
 
 Each save leaves old chunks behind, which H2 frees only on a full
 compaction. The file is compressed. A save compacts a file no build
-holds once more than a quarter of it is dead, and every `select` build,
-before it holds the file, once more than 2% of it is: pages written
-uncompressed shrink only then. Either
+holds once more than a quarter of it is dead. A `select` build
+compacts the file once more than 2% of it is dead, before it holds the
+file and when it releases it, so a build that saves ends with a
+compact file: pages written uncompressed shrink only then. Either
 needs no other session to hold the file; a session that opens meanwhile
 waits. Before the selection, Cocounit reads every table and index once.
 A damaged database, or one written by another H2 version, is deleted

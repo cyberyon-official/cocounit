@@ -291,13 +291,14 @@ public final class Storer {
         }
     }
 
-    /** Closes every file {@link #hold} holds. */
+    /** Compacts each held file that is sparse, then closes it. */
     public static synchronized void release() {
         for (Connection connection : sHeld) {
-            try {
-                connection.close();
-            } catch (SQLException ex) {
-                // Closing is all that is left to do.
+            try (Connection held = connection) {
+                // No test JVM runs: the build-start bound.
+                compactIfSparse(held, 98);
+            } catch (Exception | LinkageError ex) {
+                // The next build start compacts it.
             }
         }
         sHeld.clear();
