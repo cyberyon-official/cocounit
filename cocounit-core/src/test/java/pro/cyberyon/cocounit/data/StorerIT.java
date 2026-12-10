@@ -143,28 +143,33 @@ public class StorerIT {
     }
 
     @Test
-    public void aHeldFileKeepsEverySaveOfConcurrentJvms() throws Exception {
-        File rootDir = Config.createRootDir(folder);
-        File lock = new File(folder, "cocounit.lock.db");
-        try {
-            new Storer(rootDir).hold();
-            Assertions.assertTrue(lock.exists(), "nothing holds the file");
-            // Three JVMs without a holder warned in 1 run of 3 only.
-            for (int round = 0; round < 3; round++) {
+    public void aHeldFileKeepsEverySaveAndEndsCompactAfterEachRelease() throws Exception {
+        // Not folder itself: sizeOverCompacted copies onto folder/cocounit.
+        File heldDir = new File(folder, "held");
+        File rootDir = Config.createRootDir(heldDir);
+        File database = new File(heldDir, "cocounit.mv.db");
+        File lock = new File(heldDir, "cocounit.lock.db");
+        for (int round = 0; round < 3; round++) {
+            try {
+                new Storer(rootDir).hold();
+                Assertions.assertTrue(lock.exists(), "nothing holds the file");
+                // Three JVMs without a holder warned in 1 run of 3 only.
                 for (String output : saveRound(rootDir, 8, round)) {
                     Assertions.assertFalse(output.contains("WARNING: Cocounit"), output);
                 }
+            } finally {
+                Storer.release();
             }
-            Storer storer = new Storer(rootDir);
-            for (int i = 0; i < 40; i++) {
-                Assertions.assertEquals(100, storer.load("p.Test" + i, "").size(), "p.Test" + i);
-            }
-        } finally {
-            Storer.release();
-        }
 
-        Assertions.assertFalse(lock.exists());
-        openAsAnotherJvm(";IFEXISTS=TRUE").close();
+            Assertions.assertFalse(lock.exists());
+            double ratio = sizeOverCompacted(database);
+            Assertions.assertTrue(ratio <= 1.5, "round " + round + ": " + ratio);
+        }
+        // The released file opens again, every row kept.
+        Storer storer = new Storer(rootDir);
+        for (int i = 0; i < 40; i++) {
+            Assertions.assertEquals(100, storer.load("p.Test" + i, "").size(), "p.Test" + i);
+        }
     }
 
     /** Runs a round of test JVMs that split 40 classes; returns their outputs. */

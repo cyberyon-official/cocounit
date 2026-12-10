@@ -11,16 +11,13 @@ def tests = new File(application, 'src/test/java/p')
 def database = new File(application, 'cocounit.mv.db')
 def forks = ['-DforkCount=8', '-DreuseForks=false']
 step(project, 0, 19, 'clean', 'test')
-def lengths = []
 4.times {
     def output = step(project, 0, 19, *forks, '-Dcocounit.forceall=true', 'clean', 'test')
     ['WARNING: Cocounit', 'Locked by another process', 'Lock file recently modified'].each { text ->
         assert !output.contains(text): output
     }
-    lengths << database.length()
+    assert sizeOverCompacted(database) <= 1.5
 }
-// Measured: at most 2.06 times with compaction, 3.12 without.
-assert lengths.max() < 2.5 * lengths[0]: lengths
 
 def output = step(project, 0, 0, *forks, 'clean', 'test')
 ['WARNING: Cocounit', 'Locked by another process', 'Lock file recently modified'].each { text ->
