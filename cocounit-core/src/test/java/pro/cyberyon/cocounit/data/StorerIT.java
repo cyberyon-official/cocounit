@@ -122,6 +122,14 @@ public class StorerIT {
     }
 
     @Test
+    public void aSaveOverH2sArrayBoundKeepsEveryDependency() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        storer.save("p.ATest", "", createDependencies(65537));
+
+        Assertions.assertEquals(65537, storer.load("p.ATest", "").size());
+    }
+
+    @Test
     public void rewrittenSavesKeepTheFileNearItsCompactedSize() throws Exception {
         // Several JVMs stall on H2's lock: size bound only.
         for (int children : new int[] { 1, 3 }) {
@@ -130,6 +138,10 @@ public class StorerIT {
             for (int round = 0; round < (children == 1 ? 6 : 3); round++) {
                 for (String output : saveRound(rootDir, children, round)) {
                     Assertions.assertFalse(children == 1 && output.contains("WARNING: Cocounit"), output);
+                }
+                if (children > 1) {
+                    // Concurrent saves skip compaction (ADR 0003): the build start does it.
+                    new Storer(rootDir).loadTestClasses();
                 }
 
                 double ratio = sizeOverCompacted(database);

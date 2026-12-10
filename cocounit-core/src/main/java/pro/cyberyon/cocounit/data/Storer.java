@@ -69,6 +69,9 @@ public final class Storer {
 
     private static final long RETRY_PAUSE_MS = 50;
 
+    /** H2 refuses a longer array parameter. */
+    private static final int MAX_ARRAY_LENGTH = 65536;
+
     /** Open without AUTO_SERVER, locked, lost serving JVM, or compacting. */
     private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(8000, 90020, 50200, 90067, 90098, 90121,
             90135);
@@ -364,10 +367,16 @@ public final class Storer {
                 checksums[i] = regDatum.getHash();
                 i++;
             }
-            // Each statement is one round trip to a holding JVM.
-            bind(insertFile, fileSegmentIds, names, kinds).executeUpdate();
-            bind(insertChecksum, fileSegmentIds, names, checksums).executeUpdate();
-            bind(insertDependency, testId, fileSegmentIds, names, checksums).executeUpdate();
+            // Each statement of a slice is one round trip to a holding JVM.
+            for (int from = 0; from < names.length; from += MAX_ARRAY_LENGTH) {
+                int to = Math.min(names.length, from + MAX_ARRAY_LENGTH);
+                Integer[] sliceSegmentIds = Arrays.copyOfRange(fileSegmentIds, from, to);
+                String[] sliceNames = Arrays.copyOfRange(names, from, to);
+                String[] sliceChecksums = Arrays.copyOfRange(checksums, from, to);
+                bind(insertFile, sliceSegmentIds, sliceNames, Arrays.copyOfRange(kinds, from, to)).executeUpdate();
+                bind(insertChecksum, sliceSegmentIds, sliceNames, sliceChecksums).executeUpdate();
+                bind(insertDependency, testId, sliceSegmentIds, sliceNames, sliceChecksums).executeUpdate();
+            }
         }
     }
 
