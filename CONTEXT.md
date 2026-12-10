@@ -44,7 +44,11 @@ _Avoid_: excluded, filtered, ignored
 A test class that failed on its last run. It runs again only when `forcefailing` is set.
 
 **Selection**:
-The set of affected (and forced failing) test classes of a run.
+The set of affected (and forced failing) test classes of a run. The **Maven-side selection** computes it before the tests run; the **test-JVM selection** checks each test class again inside the test JVM.
+
+**Incremental compilation**:
+The compiler recompiling only the changed sources (maven-compiler-plugin `useIncrementalCompilation=false`: the name is inverted). It has nothing to do with test selection.
+_Avoid_: incremental testing
 
 **Selection report**:
 `target/cocounit-selection.txt` and the summary log line: each test class of the database and its status (`affected`, `failing`, `skipped`).
