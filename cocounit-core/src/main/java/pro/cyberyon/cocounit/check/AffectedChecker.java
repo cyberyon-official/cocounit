@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -69,15 +70,10 @@ public class AffectedChecker {
 
         Set<String> allClasses = new HashSet<String>();
         Set<String> affectedClasses = new HashSet<String>();
-        if (args.length > 3) {
-            String options = args[3];
-            Config.loadConfig(options, true);
-        } else {
-            Config.loadConfig();
-        }
+        Properties options = Config.unpackOptions(args.length > 3 ? args[3] : null);
 
-        List<String> nonAffectedClasses = findNonAffectedClasses(new File(coverageDirName), allClasses, affectedClasses,
-                line -> { });
+        List<String> nonAffectedClasses = findNonAffectedClasses(new File(coverageDirName), options, allClasses,
+                affectedClasses, line -> { });
         
         // Print non affected classes.
         printNonAffectedClasses(allClasses, affectedClasses, nonAffectedClasses, mode);
@@ -116,8 +112,9 @@ public class AffectedChecker {
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options,
             Set<String> affectedClasses, Consumer<String> debugLog) {
-        return formatNonAffectedClassesForAntAndMaven(findNonAffectedClasses(loadRootDir(workingDirectory, options),
-                new HashSet<String>(), affectedClasses, debugLog));
+        Properties props = Config.unpackOptions(options);
+        return formatNonAffectedClassesForAntAndMaven(findNonAffectedClasses(loadRootDir(workingDirectory, props),
+                props, new HashSet<String>(), affectedClasses, debugLog));
     }
 
     /**
@@ -133,16 +130,14 @@ public class AffectedChecker {
      *         latest run
      */
     public static List<String> findRecentlyFailingClasses(File workingDirectory, String options) {
-        Storer storer = new Storer(loadRootDir(workingDirectory, options));
+        Storer storer = new Storer(loadRootDir(workingDirectory, Config.unpackOptions(options)));
         return formatNonAffectedClassesForAntAndMaven(storer.loadFailingClasses());
     }
-    
+
     // INTERNAL
 
-    private static File loadRootDir(File workingDirectory, String options) {
-        Config.loadConfig(options, true);
-        // Never Config.ROOT_DIR_V: a parallel module's goal rewrites it (ADR 0004).
-        String path = Config.getURIString(Config.unpackOptions(options), Config.ROOT_DIR_N, Names.COCOUNIT_ROOT_DIR_NAME);
+    private static File loadRootDir(File workingDirectory, Properties options) {
+        String path = Config.getURIString(options, Config.ROOT_DIR_N, Names.COCOUNIT_ROOT_DIR_NAME);
         File rootDir = new File(path);
         return rootDir.isAbsolute() ? rootDir : new File(workingDirectory, path);
     }
@@ -155,10 +150,10 @@ public class AffectedChecker {
         return formatted;
     }
 
-    private static List<String> findNonAffectedClasses(File rootDir, Set<String> allClasses,
+    private static List<String> findNonAffectedClasses(File rootDir, Properties options, Set<String> allClasses,
             Set<String> affectedClasses, Consumer<String> debugLog) {
         Storer storer = new Storer(rootDir);
-        DependencyAnalyzer analyzer = Config.createDepenencyAnalyzer(storer);
+        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(options, rootDir), storer);
 
         // A read-write fallback writes a chunk: one read for all classes.
         List<String> testClasses = storer.loadTestClasses();
