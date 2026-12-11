@@ -85,7 +85,6 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
     public void execute() throws MojoExecutionException {
         Map<String, Set<String>> testClasses = loadTestClasses();
         if (testClasses.isEmpty()) {
-            getLog().warn("Cocounit has no recorded dependencies: run the tests first.");
             return;
         }
         Map<String, Integer> numOfTestClasses = new HashMap<String, Integer>();
@@ -137,8 +136,10 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
             moduleJars.add(REPOSITORY + module.getGroupId().replace('.', '/') + "/" + module.getArtifactId() + "/");
         }
         Map<String, Set<String>> testClasses = new HashMap<String, Set<String>>();
+        boolean isEveryFileEmpty = true;
         for (MavenProject module : session.getAllProjects()) {
             Storer storer = new Storer(Config.createRootDir(findParentdir(module)));
+            isEveryFileEmpty &= storer.isEmpty();
             storer.loadTestClassesByDependency().forEach((path, tests) -> {
                 tests.removeIf(test -> !isInTestOutput(module, test));
                 Matcher matcher = CLASS_PATH.matcher(path);
@@ -148,6 +149,10 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
                             .addAll(tests);
                 }
             });
+        }
+        // A non-empty file left unread has its Storer warning.
+        if (testClasses.isEmpty() && isEveryFileEmpty) {
+            getLog().warn("Cocounit has no recorded dependencies: run the tests first.");
         }
         return testClasses;
     }
