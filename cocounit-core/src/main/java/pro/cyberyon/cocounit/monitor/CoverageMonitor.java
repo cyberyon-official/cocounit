@@ -117,7 +117,7 @@ public final class CoverageMonitor {
         }
     };
 
-    /** Class to the URLs its static values came from */
+    /** Class to the URLs its static values and constructors used */
     private static final Map<Class<?>, Set<String>> sStaticValueURLs = new HashMap<Class<?>, Set<String>>();
 
     /** Probe ids of the methods already started */
@@ -302,7 +302,7 @@ public final class CoverageMonitor {
         } finally {
             sLock.unlock();
         }
-        // Instance methods have no probes, and interfaces run no constructor.
+        // Jar instance methods have no probes; interfaces have no constructor.
         h(clz);
 
         String url = sClassURLs.get(clz);
@@ -363,7 +363,7 @@ public final class CoverageMonitor {
 
     // STATIC VALUES
 
-    /** Start of a method that may compute static values. Only its first call counts. */
+    /** Start of a constructor or static value computation. Only its first call counts. */
     public static void startComputing(Class<?> clz, int probeId) {
         if (sStartedIds.add(probeId)) {
             sComputing.put(probeId, currentThreadComputing(clz));

@@ -91,6 +91,12 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** Start of the surrounded code, or null */
     private Label mComputingStart;
 
+    /** False for a class loaded from a jar */
+    private final boolean mIsFromDirectory;
+
+    /** NEW instructions awaiting their constructor call */
+    private int mPendingNews;
+
     /** Count unique probes */
     private final AtomicInteger mProbeCounter;
 
@@ -118,10 +124,11 @@ public final class CoverageMethodVisitor extends MethodVisitor {
      */
     public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
             String methodName, String methodDesc, MethodVisitor mv, int classVersion,
-            Map<String, Integer> declaredFields, Set<String> computingMethods) {
+            Map<String, Integer> declaredFields, Set<String> computingMethods, boolean isFromDirectory) {
         super(Instr.ASM_API_VERSION, mv);
         this.mDeclaredFields = declaredFields;
         this.mComputingMethods = computingMethods;
+        this.mIsFromDirectory = isFromDirectory;
         this.mClassName = className;
         this.mClassProbeId = classProbeId;
         this.mProbeCounter = probeCounter;
@@ -155,17 +162,17 @@ public final class CoverageMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitCode() {
-        if (isStaticBlock() || mComputingMethods.contains(mMethodName + mMethodDesc)) {
-            mComputingProbeId = mProbeCounter.incrementAndGet();
-            mv.visitLdcInsn(Type.getObjectType(mClassName));
-            loadProbeValue(mComputingProbeId);
-            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                    Instr.COVERAGE_MONITOR_START_MNAME, Instr.CLASS_I_V_DESC, false);
-            mComputingStart = new Label();
-            mv.visitLabel(mComputingStart);
+        if (isStaticBlock() || (!isNonPrivateInit() && mComputingMethods.contains(mMethodName + mMethodDesc))) {
+            insertStartInvocation();
         }
         if (isNonPrivateStaticMethod() || isNonPrivateInit() || isStaticBlock()) {
             insertTInvocation0(mClassName, mClassProbeId);
+        } else if (mIsFromDirectory && (mAccess & Opcodes.ACC_PRIVATE) == 0) {
+            // An earlier test class may have built the receiver.
+            mv.visitVarInsn(Opcodes.ALOAD, 0);
+            loadProbeValue(mClassProbeId);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                    Instr.COVERAGE_MONITOR_FIELD_MNAME, Instr.OBJECT_I_V_DESC, false);
         }
         mv.visitCode();
     }
@@ -176,6 +183,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         if (owner.equals("java/lang/reflect/Field") && name.startsWith("set")
                 && !name.equals("setAccessible")) {
             insertStoredFieldInvocation(desc);
+            registerConstructorWithArguments();
         }
         if (opcode == Opcodes.INVOKEINTERFACE) {
             // Instrument invocation to interface (to ensure that we collect
@@ -202,6 +210,21 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         // After the call: computeIfAbsent and updateAndGet compute the value inside.
         if (isMutator(owner, name)) {
             insertStoredInvocations();
+        }
+        if (opcode == Opcodes.INVOKESPECIAL && name.equals("<init>") && hasConstructorWindow()
+                && mComputingStart == null) {
+            if (mPendingNews == 0) {
+                if (mComputingMethods.contains(mMethodName + mMethodDesc)) {
+                    // The window would hide the caller's arguments.
+                    mv.visitLdcInsn(Type.getObjectType(mClassName));
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                            Instr.COVERAGE_MONITOR_WRITTEN_MNAME, Instr.CLASS_V_DESC, false);
+                }
+                // The verifier refuses a handler over super(...).
+                insertStartInvocation();
+            } else {
+                mPendingNews--;
+            }
         }
     }
 
@@ -300,6 +323,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     @Override
     public void visitTypeInsn(int opcode, String type) {
         mCounterField = null;
+        if (opcode == Opcodes.NEW) {
+            mPendingNews++;
+        }
         mv.visitTypeInsn(opcode, type);
     }
 
@@ -351,6 +377,17 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         loadProbeValue(mProbeCounter.incrementAndGet());
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
                 Instr.COVERAGE_MONITOR_FIELD_MNAME, Instr.OBJECT_I_V_DESC, false);
+    }
+
+    private void insertStartInvocation() {
+        mComputingProbeId = mProbeCounter.incrementAndGet();
+        mv.visitLdcInsn(Type.getObjectType(mClassName));
+        loadProbeValue(mComputingProbeId);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                Instr.COVERAGE_MONITOR_START_MNAME, Instr.CLASS_I_V_DESC, false);
+        mComputingStart = new Label();
+        // Classes seen before must be touched again inside.
+        visitLabel(mComputingStart);
     }
 
     private void insertStopInvocation() {
@@ -415,6 +452,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             if ((mAccess & Opcodes.ACC_STATIC) != 0 && mMethodDesc.startsWith("()")) {
                 mComputingMethods.add(mMethodName + mMethodDesc);
             }
+            registerConstructorWithArguments();
         }
         return true;
     }
@@ -530,6 +568,17 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         // instrument these constructors as well; at the moment, we do not
         // optimize for private constructors.
         return /* (mAccess & Opcodes.ACC_PRIVATE) == 0 && */ mMethodName.equals("<init>");
+    }
+
+    private boolean hasConstructorWindow() {
+        return mIsFromDirectory && isNonPrivateInit();
+    }
+
+    /** Its window would hide its arguments from a static write. */
+    private void registerConstructorWithArguments() {
+        if (hasConstructorWindow() && !mMethodDesc.startsWith("()")) {
+            mComputingMethods.add(mMethodName + mMethodDesc);
+        }
     }
 
     /**

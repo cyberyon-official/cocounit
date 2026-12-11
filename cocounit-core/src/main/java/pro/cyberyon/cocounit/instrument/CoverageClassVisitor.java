@@ -96,6 +96,9 @@ public class CoverageClassVisitor extends ClassVisitor {
     /** Methods (name and descriptor) that may compute a static value */
     private final Set<String> mComputingMethods;
 
+    /** False for a class loaded from a jar */
+    private final boolean mIsFromDirectory;
+
     /**
      * Constructor.
      * 
@@ -106,9 +109,11 @@ public class CoverageClassVisitor extends ClassVisitor {
      * @param computingMethods
      *            Methods to surround; the visit adds the ones it finds
      */
-    public CoverageClassVisitor(String className, ClassVisitor cv, Set<String> computingMethods) {
+    public CoverageClassVisitor(String className, ClassVisitor cv, Set<String> computingMethods,
+            boolean isFromDirectory) {
         super(Instr.ASM_API_VERSION, cv);
         this.mComputingMethods = computingMethods;
+        this.mIsFromDirectory = isFromDirectory;
         this.mClassName = className;
         this.mProbeId = sProbeCounter.incrementAndGet();
     }
@@ -194,6 +199,6 @@ public class CoverageClassVisitor extends ClassVisitor {
      */
     protected MethodVisitor createMethodVisitor(MethodVisitor mv, int access, String name, String desc) {
         return new CoverageMethodVisitor(mClassName, mProbeId, sProbeCounter, access, name, desc, mv, mVersion,
-                mDeclaredFields, mComputingMethods);
+                mDeclaredFields, mComputingMethods, mIsFromDirectory);
     }
 }
