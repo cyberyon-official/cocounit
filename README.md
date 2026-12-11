@@ -156,8 +156,9 @@ When Cocounit cannot use the database, it prints a warning and runs the
 tests whose dependencies it cannot read.  Possible causes:
 
 - another program holds the database open: close that program;
-- the database is read-only: Cocounit leaves it unchanged; make it
-  writable to select tests again;
+- the database is read-only (the read-only attribute, or a permission
+  entry denying write): Cocounit leaves it unchanged; clear the
+  attribute or remove the entry to select tests again;
 - the path of the module holds a `;`, which H2 reads as a setting.
 
 A damaged database, or one written by another H2 version, is deleted

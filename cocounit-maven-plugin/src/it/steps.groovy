@@ -5,6 +5,8 @@ import java.util.regex.Pattern
 
 JAVA_MAJOR = Integer.parseInt(System.getProperty('java.specification.version').replaceFirst('^1\\.', ''))
 
+WINDOWS = System.getProperty('os.name').toLowerCase(Locale.ROOT).startsWith('windows')
+
 TESTS_RUN_LINE = Pattern.compile('.*Tests run: (\\d+), Failures: \\d+, Errors: \\d+, Skipped: \\d+')
 
 stepCount = 0
@@ -22,7 +24,7 @@ sample = { String name ->
 step = { File project, int exitStatus, Integer tests, String... arguments ->
     stepCount++
     def mvn = System.getProperty('maven.home') + '/bin/mvn' +
-            (System.getProperty('os.name').toLowerCase(Locale.ROOT).startsWith('windows') ? '.cmd' : '')
+            (WINDOWS ? '.cmd' : '')
     def command = [mvn, '-B', '-V', '-s', itSettings, '-Dmaven.repo.local=' + localRepositoryPath,
             '-DcocounitVersion=' + cocounitVersion] + arguments.toList()
     def process = new ProcessBuilder(command).directory(project).redirectErrorStream(true).start()
