@@ -122,6 +122,12 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
         return parentdir;
     }
 
+    /** Unsure keeps the class: a missing test output proves nothing. */
+    static boolean isInTestOutput(MavenProject module, String testClass) {
+        File testOutput = new File(module.getBuild().getTestOutputDirectory());
+        return !testOutput.isDirectory() || new File(testOutput, testClass.replace('.', '/') + ".class").isFile();
+    }
+
     /**
      * Find plugin based on the plugin key. Returns null if plugin
      * cannot be located.

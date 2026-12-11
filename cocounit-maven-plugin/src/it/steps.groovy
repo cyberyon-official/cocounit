@@ -74,6 +74,12 @@ assertNoWarning = { String output ->
     assert !testOutput.contains('WARN'): testOutput
 }
 
+// The selection report's entries, without comments and blank lines.
+selectionEntries = { File module ->
+    new File(module, 'target/cocounit-selection.txt').readLines('UTF-8')
+            .findAll { !it.startsWith('#') && !it.trim().isEmpty() }
+}
+
 // Plugin and static-value scenarios.
 assertSkipped = { File project, String testClass ->
     def lines = new File(project, 'target/cocounit-selection.txt').readLines('UTF-8')
@@ -158,12 +164,7 @@ checkSelectsAffectedClasses = { String... options ->
     String[] arguments = options.toList() + ['clean', 'test']
     def a = new File(project, 'src/main/java/p/A.java')
     def original = a.getText('UTF-8')
-    def assertSelection = { String... expected ->
-        def report = new File(project, 'target/cocounit-selection.txt')
-        assert report.exists(): "Missing $report"
-        def entries = report.readLines('UTF-8').findAll { !it.startsWith('#') && !it.trim().isEmpty() }
-        assert entries == expected.toList()
-    }
+    def assertSelection = { String... expected -> assert selectionEntries(project) == expected.toList() }
     step(project, 0, 5, arguments)
     assertSelection()
     step(project, 0, 0, arguments)
