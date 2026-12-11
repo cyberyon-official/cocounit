@@ -26,6 +26,10 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import java.util.List;
 import java.util.ArrayList;
@@ -122,10 +126,18 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
         return parentdir;
     }
 
-    /** Unsure keeps the class: a missing test output proves nothing. */
+    /** Unsure keeps the class: an output without class files proves nothing. */
     static boolean isInTestOutput(MavenProject module, String testClass) {
         File testOutput = new File(module.getBuild().getTestOutputDirectory());
-        return !testOutput.isDirectory() || new File(testOutput, testClass.replace('.', '/') + ".class").isFile();
+        boolean isTrusted;
+        try (Stream<Path> paths = Files.walk(testOutput.toPath())) {
+            isTrusted = paths.map(Path::toString)
+                    .anyMatch(name -> name.endsWith(".class") && !name.endsWith("-info.class"));
+        } catch (IOException | UncheckedIOException e) {
+            // A missing or unreadable output keeps every class.
+            isTrusted = false;
+        }
+        return !isTrusted || new File(testOutput, testClass.replace('.', '/') + ".class").isFile();
     }
 
     /**
