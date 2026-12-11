@@ -9,3 +9,4 @@ for (output in [first, second]) {
     assert !output.contains('WARNING: Cocounit'): output
     assert !output.contains('restricted method'): output
 }
+true

@@ -29,3 +29,4 @@ for (mode in [[], ['hold']]) {
     assert query(database, "SELECT COUNT(*) FROM Dependency JOIN Test ON Test.id = Dependency.testId" +
             " WHERE className = 'p.WriterTest'") == ['30000']
 }
+true

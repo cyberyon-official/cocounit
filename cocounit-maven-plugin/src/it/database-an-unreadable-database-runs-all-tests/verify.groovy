@@ -46,3 +46,4 @@ assert held.contains('WARNING: Cocounit'): held
 def beforeTests = held.substring(0, held.indexOf('T E S T S'))
 assert beforeTests.split('WARNING: Cocounit', -1).length == 2: beforeTests
 assert database.length() > 0
+true

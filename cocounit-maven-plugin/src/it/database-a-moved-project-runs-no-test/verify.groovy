@@ -12,3 +12,4 @@ step(deeper, 0, 0, 'clean', 'test')
 
 assert query(new File(deeper, 'application/cocounit.mv.db'),
         "SELECT name FROM Segment WHERE kind = 'ROOT' AND name IN ('file:', 'jar:file:')") == []
+true
