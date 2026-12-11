@@ -48,7 +48,7 @@ public final class Config {
     
     @Opt(desc = "Name of the directory that keeps coverage data.")
     public static String ROOT_DIR_V = rootDirDefault();
-    protected static final String ROOT_DIR_N = "root.dir";
+    public static final String ROOT_DIR_N = "root.dir";
 
     private static String rootDirDefault() {
         return System.getProperty("user.dir") + System.getProperty("file.separator") + Names.COCOUNIT_ROOT_DIR_NAME;
@@ -341,8 +341,9 @@ public final class Config {
      * This method is used to load path to .cocounit when the path is
      * given as URI string.  We need to use URI to make sure that we
      * support paths (given to javaagent) even if they contain spaces.
+     * A non-URI value comes back raw, maybe relative.
      */
-    private static String getURIString(Properties props, String key, String def) {
+    public static String getURIString(Properties props, String key, String def) {
         try {
             URI uri = new URI(props.getProperty(key, def));
             return new File(uri).getAbsolutePath();

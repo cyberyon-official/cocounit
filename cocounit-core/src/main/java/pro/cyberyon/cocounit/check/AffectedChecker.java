@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import pro.cyberyon.cocounit.Config;
+import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;
@@ -75,7 +76,7 @@ public class AffectedChecker {
             Config.loadConfig();
         }
 
-        List<String> nonAffectedClasses = findNonAffectedClasses(coverageDirName, allClasses, affectedClasses,
+        List<String> nonAffectedClasses = findNonAffectedClasses(new File(coverageDirName), allClasses, affectedClasses,
                 line -> { });
         
         // Print non affected classes.
@@ -115,9 +116,8 @@ public class AffectedChecker {
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options,
             Set<String> affectedClasses, Consumer<String> debugLog) {
-        String rootDir = loadRootDir(workingDirectory, options).getPath();
-        return formatNonAffectedClassesForAntAndMaven(
-                findNonAffectedClasses(rootDir, new HashSet<String>(), affectedClasses, debugLog));
+        return formatNonAffectedClassesForAntAndMaven(findNonAffectedClasses(loadRootDir(workingDirectory, options),
+                new HashSet<String>(), affectedClasses, debugLog));
     }
 
     /**
@@ -141,8 +141,10 @@ public class AffectedChecker {
 
     private static File loadRootDir(File workingDirectory, String options) {
         Config.loadConfig(options, true);
-        File rootDir = new File(Config.ROOT_DIR_V);
-        return rootDir.isAbsolute() ? rootDir : new File(workingDirectory, Config.ROOT_DIR_V);
+        // Never Config.ROOT_DIR_V: a parallel module's goal rewrites it (ADR 0004).
+        String path = Config.getURIString(Config.unpackOptions(options), Config.ROOT_DIR_N, Names.COCOUNIT_ROOT_DIR_NAME);
+        File rootDir = new File(path);
+        return rootDir.isAbsolute() ? rootDir : new File(workingDirectory, path);
     }
 
     private static List<String> formatNonAffectedClassesForAntAndMaven(List<String> nonAffectedClasses) {
@@ -153,10 +155,9 @@ public class AffectedChecker {
         return formatted;
     }
 
-    private static List<String> findNonAffectedClasses(String depsDirName, Set<String> allClasses,
+    private static List<String> findNonAffectedClasses(File rootDir, Set<String> allClasses,
             Set<String> affectedClasses, Consumer<String> debugLog) {
-        Config.ROOT_DIR_V = depsDirName;
-        Storer storer = Config.createStorer();
+        Storer storer = new Storer(rootDir);
         DependencyAnalyzer analyzer = Config.createDepenencyAnalyzer(storer);
 
         // A read-write fallback writes a chunk: one read for all classes.
