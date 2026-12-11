@@ -115,6 +115,9 @@ public final class Storer {
 
     private static final List<Callable<Void>> sHeld = new ArrayList<Callable<Void>>();
 
+    /** Each goal has its own Storer: the warning is build-wide. */
+    private static final Set<File> sWarned = new HashSet<File>();
+
     private static ClassLoader sDriverLoader;
 
     private final File mDatabase;
@@ -384,6 +387,7 @@ public final class Storer {
             }
         }
         sHeld.clear();
+        sWarned.clear();
     }
 
     // INTERNAL
@@ -726,6 +730,11 @@ public final class Storer {
             return;
         }
         mIsOff = true;
+        synchronized (Storer.class) {
+            if (!sWarned.add(mDatabase)) {
+                return;
+            }
+        }
         System.err.println("WARNING: Cocounit cannot use " + mDatabase + " (" + cause + "): it runs the tests whose"
                 + " dependencies it cannot read, and records nothing more in this JVM. Causes and remedies:"
                 + " https://github.com/cyberyon-official/cocounit#database");

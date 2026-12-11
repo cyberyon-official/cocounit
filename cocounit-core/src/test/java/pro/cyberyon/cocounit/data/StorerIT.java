@@ -506,6 +506,40 @@ public class StorerIT {
         return (double) database.length() / copy.length();
     }
 
+    @Test
+    public void anUnusableDatabaseIsWarnedOncePerBuildAndDatabase() throws Exception {
+        File a = new File(folder, "a");
+        File b = new File(folder, "b");
+        Assertions.assertTrue(new File(a, "cocounit.mv.db").mkdirs() && new File(b, "cocounit.mv.db").mkdirs());
+        List<Storer> storers = new ArrayList<Storer>();
+        PrintStream err = System.err;
+        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(warnings, true));
+        String beforeRelease;
+        try {
+            for (File module : Arrays.asList(a, a, b)) {
+                storers.add(new Storer(Config.createRootDir(module)));
+            }
+            storers.forEach(Storer::turnOffIfReadOnly);
+            beforeRelease = warnings.toString();
+            Storer.release();
+            Storer nextBuild = new Storer(Config.createRootDir(a));
+            nextBuild.turnOffIfReadOnly();
+            storers.add(nextBuild);
+        } finally {
+            System.setErr(err);
+            Storer.release();
+        }
+
+        Assertions.assertEquals(3, beforeRelease.split("WARNING: Cocounit cannot use", -1).length, beforeRelease);
+        Assertions.assertTrue(beforeRelease.contains(new File(b, "cocounit.mv.db").getPath()), beforeRelease);
+        Assertions.assertEquals(4, warnings.toString().split("WARNING: Cocounit cannot use", -1).length,
+                warnings.toString());
+        for (Storer storer : storers) {
+            Assertions.assertTrue(storer.isOff());
+        }
+    }
+
     /** Opens the database as another JVM, through another class loader. */
     private Connection openAsAnotherJvm(String settings) throws Exception {
         URL h2 = new URL(Types.getResource(Storer.class), "../h2/");

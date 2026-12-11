@@ -20,7 +20,6 @@ package pro.cyberyon.cocounit.maven;
 import org.apache.maven.execution.AbstractExecutionListener;
 import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.execution.MavenExecutionRequest;
-import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -49,9 +48,6 @@ import pro.cyberyon.cocounit.data.Storer;
  */
 @Mojo(name = "select", defaultPhase = LifecyclePhase.PROCESS_TEST_CLASSES)
 public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
-
-    @Parameter(defaultValue = "${session}", readonly = true)
-    private MavenSession session;
 
     /** The compiler's own property, read to warn on whole-module recompiles. */
     @Parameter(property = "maven.compiler.useIncrementalCompilation", defaultValue = "true", readonly = true)
@@ -92,7 +88,7 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         holdDatabase();
     }
 
-    /** Releases the held files at build end: mvnd's JVM outlives it. */
+    /** Releases the held files and warnings at build end: mvnd's JVM outlives it. */
     static void releaseAtSessionEnd(MavenExecutionRequest request) {
         ExecutionListener previous = request.getExecutionListener();
         ExecutionListener delegate = previous == null ? new AbstractExecutionListener() : previous;
@@ -148,7 +144,6 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         if (!isOn(Config.X_ENABLED_N) || !new File(project.getBuild().getTestOutputDirectory()).exists()) {
             return;
         }
-        releaseAtSessionEnd(session.getRequest());
         new Storer(Config.createRootDir(parentdir)).hold();
     }
 }
