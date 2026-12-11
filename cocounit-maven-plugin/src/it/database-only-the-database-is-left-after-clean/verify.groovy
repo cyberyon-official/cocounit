@@ -25,3 +25,4 @@ if (JAVA_MAJOR < 24) {
     step(project, 1, null, '-Dcocounit.tracking=json', '-Dcocounit.forceall=true', 'clean', 'test')
     assert query(database, "SELECT name FROM File WHERE name = 'cocounit.json'") == ['cocounit.json']
 }
+true

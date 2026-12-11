@@ -27,3 +27,4 @@ try {
 } finally {
     database.setWritable(true)
 }
+true

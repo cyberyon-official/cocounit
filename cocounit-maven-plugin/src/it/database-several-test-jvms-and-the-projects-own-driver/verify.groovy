@@ -18,3 +18,4 @@ def tracking = JAVA_MAJOR < 24 ? ['-Dcocounit.tracking=db,jar'] : []
 step(project, 0, 3, *tracking, '-Dcocounit.forceall=true', 'clean', 'test')
 assert query(database, ownFiles) == []
 assert query(database, driverArchives) == ['h2-2.1.214.jar!']
+true

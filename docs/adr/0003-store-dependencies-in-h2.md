@@ -61,7 +61,7 @@ loads nothing, runs every test and leaves the file unchanged. The old
 `.cocounit/cocounit.db` is never read.
 
 `cocounit:clean` deletes the database, H2's files beside it and the
-hold's copy. While another JVM holds the database, it deletes none of
+hold's copy. While a build holds the database, it deletes none of
 them and warns: a held file deleted breaks the build that holds it.
 
 H2 reads a `;` in the path as the start of its settings: a module whose

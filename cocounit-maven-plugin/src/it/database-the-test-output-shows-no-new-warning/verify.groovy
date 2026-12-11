@@ -35,3 +35,4 @@ new ZipFile(core).withCloseable { jar ->
         }
     }
 }
+true

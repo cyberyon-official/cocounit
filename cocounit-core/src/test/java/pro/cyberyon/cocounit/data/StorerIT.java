@@ -185,6 +185,18 @@ public class StorerIT {
     }
 
     @Test
+    public void onlyALiveHolderHoldsTheFileNotAStrayLockFile() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        storer.save("p.SavedTest", "", createDependencies(1));
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE")) {
+            Assertions.assertTrue(storer.isHeld());
+        }
+        // A killed build leaves its lock file behind.
+        Assertions.assertTrue(new File(folder, "cocounit.lock.db").createNewFile());
+        Assertions.assertFalse(storer.isHeld());
+    }
+
+    @Test
     public void aReadOfAFileAnotherJvmServesSeesItsSaves() throws Exception {
         File rootDir = Config.createRootDir(folder);
         PrintStream err = System.err;
