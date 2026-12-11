@@ -271,7 +271,13 @@ running.
   in parallel with precise selection, fork JVMs instead (Surefire
   `forkCount`).
 * A test class also depends on the code that computed the static values
-  it uses, even when an earlier test class ran that code.  Test classes
+  it uses, even when an earlier test class ran that code.  The same
+  holds for objects an earlier test class built and this one uses
+  (e.g., beans of a cached Spring test context): the test class depends
+  on their classes and on what their constructors used.  A value
+  computed outside a constructor and then kept in the object (e.g., by
+  an init method, or in a factory's arguments) is not followed; calls
+  into the classes it came from still are.  Test classes
   that write the same static field (e.g., in `@BeforeEach`) also depend
   on what the earlier ones used, so fewer tests are skipped.  A static
   counter that only adds a constant to itself (e.g., `id = next++`)
@@ -281,7 +287,7 @@ running.
   getter, a helper or a method reference links nothing.  Setting a
   static field through `java.lang.reflect.Field` links too.  A class
   loaded from a jar (a library, or a sibling module packaged as a jar)
-  is never linked this way.
+  is never linked this way, and its objects are not followed.
 * Test classes have to be loaded by the system class loader, so
   Cocounit sets Surefire `useSystemClassLoader` to `true` (with a
   warning) if it is `false`.  Projects with a `module-info.java` (run

@@ -102,10 +102,13 @@ public final class CocounitCFT implements ClassFileTransformer {
         // the class is instrumented again, every time; returning
         // these bytes as is would remove the probes of the class.
         boolean isBeingRedefined = classBeingRedefined != null;
+        // Probes in library code would slow every call.
+        boolean isFromDirectory = protectionDomain == null || !Types.isFromJar(protectionDomain.getCodeSource());
 
         // Instrument class.
         try {
-            classfileBuffer = instrumentClass(loader, className, isBeingRedefined, storageResult, classfileBuffer);
+            classfileBuffer = instrumentClass(loader, className, isBeingRedefined, isFromDirectory, storageResult,
+                    classfileBuffer);
         } catch (IllegalArgumentException ex) {
             // ASM rejects class files newer than it supports.
             recordUninstrumentedClass(loader, className, ex.getMessage());
@@ -120,7 +123,7 @@ public final class CocounitCFT implements ClassFileTransformer {
     }
 
     protected byte[] instrumentClass(ClassLoader loader, String className, boolean isBeingRedefined,
-          StorageResult storageResult, byte[] classfileBuffer) {
+          boolean isFromDirectory, StorageResult storageResult, byte[] classfileBuffer) {
         // Instrument class.
         ClassReader classReader = new ClassReader(classfileBuffer);
         // Removed COMPUTE_FRAMES as I kept seeing linkage error
@@ -129,14 +132,16 @@ public final class CocounitCFT implements ClassFileTransformer {
         ClassWriter classWriter = new ClassWriter(classReader,
         /* ClassWriter.COMPUTE_FRAMES | */ClassWriter.COMPUTE_MAXS);
         Set<String> computingMethods = new HashSet<String>();
-        CoverageClassVisitor visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, computingMethods);
+        CoverageClassVisitor visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined,
+                isFromDirectory, computingMethods);
         // NOTE: cannot skip debug as some tests depend on these info.
         // classReader.accept(asmClassVisitor, ClassReader.SKIP_DEBUG);
         classReader.accept(visitor, 0);
         if (!computingMethods.isEmpty()) {
             // The start of these methods was visited before their writes.
             classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
-            visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, computingMethods);
+            visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, isFromDirectory,
+                    computingMethods);
             classReader.accept(visitor, 0);
         }
         if (!visitor.isInstrumented()) {
@@ -258,9 +263,9 @@ public final class CocounitCFT implements ClassFileTransformer {
      * options.
      */
     private CoverageClassVisitor createCoverageClassVisitor(String className, ClassWriter cv, boolean isRedefined,
-            Set<String> computingMethods) {
+            boolean isFromDirectory, Set<String> computingMethods) {
         // We cannot change classfiles if class is being redefined.
-        return new CoverageClassVisitor(className, cv, computingMethods);
+        return new CoverageClassVisitor(className, cv, computingMethods, isFromDirectory);
     }
 
     // Check if loader knows about monitors, otherwise do not

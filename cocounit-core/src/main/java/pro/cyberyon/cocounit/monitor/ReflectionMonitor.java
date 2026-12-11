@@ -25,7 +25,6 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.net.URL;
-import java.security.CodeSource;
 import java.security.ProtectionDomain;
 
 import pro.cyberyon.cocounit.Names;
@@ -97,8 +96,7 @@ public final class ReflectionMonitor {
                 return false;
             }
             // Types.getResource finds no file for a lambda.
-            CodeSource source = caller.getProtectionDomain().getCodeSource();
-            return source != null && source.getLocation() != null && !source.getLocation().getPath().endsWith("/");
+            return Types.isFromJar(caller.getProtectionDomain().getCodeSource());
         }
     }
 
