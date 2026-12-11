@@ -56,7 +56,7 @@ public class ChecksumCostIT {
         FileCachingHasher.storeCache(
                 Collections.singletonMap(dependencies[0], Config.createHasher().hashURL(dependencies[0])), cacheFile);
         DependencyAnalyzer analyzer = new DependencyAnalyzer(
-                new FileCachingHasher(Hasher.Algorithm.CRC32, true, cacheFile), storer);
+                new FileCachingHasher(Hasher.Algorithm.CRC32, true, "", cacheFile), storer);
 
         Assertions.assertFalse(analyzer.isTestAffected("p.ATest", ""));
         Assertions.assertFalse(analyzer.isTestAffected("p.ATest", ""));

@@ -41,8 +41,8 @@ public class FileCachingHasher extends Hasher {
     /**
      * Constructor.
      */
-    public FileCachingHasher(Algorithm algorithm, boolean isSemanticHashing, File cacheFile) {
-        super(algorithm, isSemanticHashing);
+    public FileCachingHasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions, File cacheFile) {
+        super(algorithm, isSemanticHashing, trackedExtensions);
         setUpCache(path2Hash, cacheFile);
     }
 
