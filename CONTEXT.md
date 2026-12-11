@@ -51,7 +51,7 @@ The compiler recompiling only the changed sources (maven-compiler-plugin `useInc
 _Avoid_: incremental testing
 
 **Selection report**:
-`target/cocounit-selection.txt` and the summary log line: each test class of the database whose class file the module's test output still holds (every class when that output is missing or holds no test class file), and its status (`affected`, `failing`, `skipped`).
+`target/cocounit-selection.txt` and the summary log line: each test class of the database whose class file the module's test output still holds (every class when that output is missing or holds no compiled class file, whatever the file names), and its status (`affected`, `failing`, `skipped`).
 
 **Statistics**:
 What the goal `cocounit:statistics` prints: the classes that the most test classes depend on, the classes changed by the most commits, and the test classes of a commit's or branch's classes.

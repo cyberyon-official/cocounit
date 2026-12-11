@@ -1,7 +1,7 @@
 evaluate(new File(itDirectory, 'steps.groovy'))
 
 def project = sample('junit5-jupiter')
-def resource = new File(project, 'src/test/resources/fixture.txt')
+def resource = new File(project, 'src/test/resources/foo.class')
 assert resource.parentFile.mkdirs()
 resource.setText('fixture', 'UTF-8')
 step(project, 0, null, 'clean', 'test')
