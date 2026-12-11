@@ -135,12 +135,17 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
         try (Stream<Path> paths = Files.walk(testOutput.toPath())) {
             isTrusted = paths
                     .filter(path -> path.toString().endsWith(".class") && !path.toString().endsWith("-info.class"))
-                    .filter(path -> module.getTestResources().stream().noneMatch(resource -> {
-                        Path copied = resource.getTargetPath() == null
-                                ? testOutput.toPath() : testOutput.toPath().resolve(resource.getTargetPath());
-                        return path.startsWith(copied) && Files.isRegularFile(
-                                Paths.get(resource.getDirectory()).resolve(copied.relativize(path)));
-                    }))
+                    // The compiler overwrites a resource copied to a test class's path.
+                    .filter(path -> {
+                        String source = testOutput.toPath().relativize(path).toString().replaceFirst("\\.class$", ".java");
+                        return module.getTestCompileSourceRoots().stream().anyMatch(root -> new File(root, source).isFile())
+                                || module.getTestResources().stream().noneMatch(resource -> {
+                                    Path copied = resource.getTargetPath() == null
+                                            ? testOutput.toPath() : testOutput.toPath().resolve(resource.getTargetPath());
+                                    return path.startsWith(copied) && Files.isRegularFile(
+                                            Paths.get(resource.getDirectory()).resolve(copied.relativize(path)));
+                                });
+                    })
                     .anyMatch(AbstractCocounitMojo::isClassFile);
         } catch (IOException | UncheckedIOException e) {
             // A missing or unreadable output keeps every class.
