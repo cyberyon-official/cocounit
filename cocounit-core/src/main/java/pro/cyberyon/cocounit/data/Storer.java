@@ -24,6 +24,9 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.PreparedStatement;
@@ -63,6 +66,9 @@ public final class Storer {
     private static final String URL_SETTINGS = ";AUTO_SERVER=TRUE;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=" + LOCK_TIMEOUT_MS
             + ";NON_KEYWORDS=VALUE;MAX_COMPACT_TIME=0;COMPRESS=TRUE";
 
+    /** H2 refuses it while another JVM holds the file. */
+    private static final String READ_ONLY_SETTINGS = ";ACCESS_MODE_DATA=r;TRACE_LEVEL_FILE=0;NON_KEYWORDS=VALUE";
+
     /** Concurrent writes, lock takeover, lost serving JVM, compaction. */
     private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 8000, 90020,
             90067, 90098, 90121, 90135);
@@ -98,7 +104,11 @@ public final class Storer {
             + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < %d"
             + " FROM INFORMATION_SCHEMA.SESSIONS";
 
-    private static final List<Connection> sHeld = new ArrayList<Connection>();
+    /** The last row change of this open, if this session is alone. */
+    private static final String SELECT_OPENED = "SELECT CASE WHEN COUNT(*) = 1 THEN (SELECT MAX(LAST_MODIFICATION)"
+            + " FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC') END FROM INFORMATION_SCHEMA.SESSIONS";
+
+    private static final List<Callable<Void>> sHeld = new ArrayList<Callable<Void>>();
 
     private static ClassLoader sDriverLoader;
 
@@ -154,7 +164,7 @@ public final class Storer {
         }
         try {
             retry(() -> {
-                try (Connection connection = open()) {
+                try (Connection connection = open(false)) {
                     update(connection, "DELETE FROM Dependency WHERE testId IN"
                             + " (SELECT id FROM Test WHERE className = ? AND methodName <> '')", className);
                 }
@@ -175,7 +185,7 @@ public final class Storer {
         }
         try {
             retry(() -> {
-                try (Connection connection = open()) {
+                try (Connection connection = open(false)) {
                     begin(connection);
                     update(connection, "MERGE INTO Test(className, methodName) KEY(className, methodName)"
                             + " VALUES (?, ?)", className, methodName);
@@ -200,6 +210,7 @@ public final class Storer {
     /**
      * Returns the test classes, after deleting a damaged database.
      * Compacts a file whose chunks are filled below 98%.
+     * Otherwise reads it read-only, which leaves it unchanged.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
@@ -261,7 +272,7 @@ public final class Storer {
         }
         try {
             retry(() -> {
-                try (Connection connection = open()) {
+                try (Connection connection = open(false)) {
                     begin(connection);
                     update(connection, "MERGE INTO Test(className, methodName, failing)"
                             + " KEY(className, methodName) VALUES (?, '', ?)", className, isFailing ? 1 : 0);
@@ -274,32 +285,75 @@ public final class Storer {
         }
     }
 
-    /** Compacts a sparse file, then serves it until {@link #release}. */
+    /** Compacts a sparse file, copies it, then serves it until {@link #release}. */
     public void hold() {
+        File module = mDatabase.getParentFile();
+        File copy = new File(module, Names.DATABASE_FILE_NAME + ".held");
+        File lock = new File(module, Names.DATABASE_NAME + ".lock.db");
         try {
             compactAtBuildStart();
-            Connection connection = open();
+            long length = mDatabase.length();
+            FileTime modified = null;
+            if (length > 0) {
+                try {
+                    FileTime beforeCopy = Files.getLastModifiedTime(mDatabase.toPath());
+                    Files.copy(mDatabase.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    modified = beforeCopy;
+                } catch (IOException ex) {
+                    // On Windows, a JVM serving the file locks it.
+                    copy.delete();
+                }
+            }
+            Connection connection = open(false);
+            String keptAt;
             try {
                 begin(connection);
                 connection.commit();
+                String opened = selectOpened(connection);
+                // A save since the copy moves the length or modification time.
+                boolean isKept = opened != null && modified != null && mDatabase.length() == length
+                        && modified.equals(Files.getLastModifiedTime(mDatabase.toPath()));
+                keptAt = isKept ? opened : null;
             } catch (Exception ex) {
                 connection.close();
                 throw ex;
             }
+            if (keptAt == null) {
+                copy.delete();
+            }
             synchronized (Storer.class) {
-                sHeld.add(connection);
+                sHeld.add(() -> {
+                    try {
+                        boolean isUnchanged;
+                        try (Connection held = connection) {
+                            isUnchanged = keptAt != null && keptAt.equals(selectOpened(held));
+                            if (!isUnchanged) {
+                                // No test JVM runs: the build-start bound.
+                                compactIfSparse(held, 98);
+                            }
+                        }
+                        // H2 writes the lock file 25 ms before opening the file.
+                        if (isUnchanged && !lock.exists()) {
+                            Files.move(copy.toPath(), mDatabase.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                                    StandardCopyOption.ATOMIC_MOVE);
+                        }
+                    } finally {
+                        copy.delete();
+                    }
+                    return null;
+                });
             }
         } catch (Exception | LinkageError ex) {
+            copy.delete();
             // The selection or the test JVMs warn once on this cause.
         }
     }
 
-    /** Compacts each held file that is sparse, then closes it. */
+    /** Restores each held file no session changed, else compacts it if sparse. */
     public static synchronized void release() {
-        for (Connection connection : sHeld) {
-            try (Connection held = connection) {
-                // No test JVM runs: the build-start bound.
-                compactIfSparse(held, 98);
+        for (Callable<Void> held : sHeld) {
+            try {
+                held.call();
             } catch (Exception | LinkageError ex) {
                 // The next build start compacts it.
             }
@@ -314,11 +368,24 @@ public final class Storer {
         // A just-compacted file reads 99: 98 skips it.
         if (mDatabase.length() > 0) {
             retry(() -> {
-                try (Connection connection = open()) {
-                    compactIfSparse(connection, 98);
+                boolean isReadSparse;
+                try (Connection connection = open(true); Statement statement = connection.createStatement()) {
+                    isReadSparse = isSparse(statement, 98);
+                }
+                if (isReadSparse) {
+                    try (Connection connection = open(false)) {
+                        compactIfSparse(connection, 98);
+                    }
                 }
                 return null;
             });
+        }
+    }
+
+    private static String selectOpened(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery(SELECT_OPENED)) {
+            return result.next() ? result.getString(1) : null;
         }
     }
 
@@ -397,22 +464,21 @@ public final class Storer {
 
     /** Each save leaves dead chunks: the file would grow eightfold. */
     private static void compactIfSparse(Connection connection, int fillRateBound) throws SQLException {
-        String isSparse = String.format(Locale.ROOT, SELECT_IS_SPARSE, fillRateBound);
         try (Statement statement = connection.createStatement()) {
-            if (!isSparse(statement, isSparse)) {
+            if (!isSparse(statement, fillRateBound)) {
                 return;
             }
             // New sessions now wait; the re-check sees one opened meanwhile.
             // Closing the connection ends the exclusive mode.
             statement.execute("SET EXCLUSIVE 1");
-            if (isSparse(statement, isSparse)) {
+            if (isSparse(statement, fillRateBound)) {
                 statement.execute("SHUTDOWN COMPACT");
             }
         }
     }
 
-    private static boolean isSparse(Statement statement, String sql) throws SQLException {
-        try (ResultSet result = statement.executeQuery(sql)) {
+    private static boolean isSparse(Statement statement, int fillRateBound) throws SQLException {
+        try (ResultSet result = statement.executeQuery(String.format(Locale.ROOT, SELECT_IS_SPARSE, fillRateBound))) {
             return result.next() && result.getBoolean(1);
         }
     }
@@ -422,7 +488,7 @@ public final class Storer {
         if (mIsOff || mDatabase.length() == 0) {
             return null;
         }
-        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+        try (Connection connection = open(true); Statement statement = connection.createStatement()) {
             // H2 opens a file without a readable chunk as empty.
             // schema.sql creates Dependency last.
             statement.executeQuery("SELECT 1 FROM Dependency WHERE FALSE").close();
@@ -482,7 +548,8 @@ public final class Storer {
         try {
             return retry(() -> {
                 List<String[]> rows = new ArrayList<String[]>();
-                try (Connection connection = open(); PreparedStatement statement = connection.prepareStatement(sql);
+                try (Connection connection = open(true);
+                        PreparedStatement statement = connection.prepareStatement(sql);
                         ResultSet result = bind(statement, (Object[]) parameters).executeQuery()) {
                     int numOfColumns = result.getMetaData().getColumnCount();
                     while (result.next()) {
@@ -543,15 +610,20 @@ public final class Storer {
     }
 
     /** DriverManager would load the project's drivers too early. */
-    private Connection open() throws Exception {
+    private Connection open(boolean readOnly) throws Exception {
         File module = mDatabase.getParentFile();
         module.mkdirs();
-        String url = "jdbc:h2:file:" + new File(module, Names.DATABASE_NAME) + URL_SETTINGS;
+        String url = "jdbc:h2:file:" + new File(module, Names.DATABASE_NAME)
+                + (readOnly ? READ_ONLY_SETTINGS : URL_SETTINGS);
         try {
             return (Connection) Class.forName("org.h2.jdbc.JdbcConnection", true, getDriverLoader())
                     .getConstructor(String.class, Properties.class, String.class, Object.class, boolean.class)
                     .newInstance(url, new Properties(), "", "", false);
         } catch (InvocationTargetException ex) {
+            if (readOnly && ex.getCause() instanceof SQLException) {
+                // Another JVM holds the file: read through it.
+                return open(false);
+            }
             if (ex.getCause() instanceof Exception) {
                 throw (Exception) ex.getCause();
             }

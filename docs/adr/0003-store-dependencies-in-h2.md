@@ -33,10 +33,27 @@ Each save leaves old chunks behind, which H2 frees only on a full
 compaction. The file is compressed. A save compacts a file no build
 holds once more than a quarter of it is dead. A `select` build
 compacts the file once more than 2% of it is dead, before it holds the
-file and when it releases it, so a build that saves ends with a
-compact file: pages written uncompressed shrink only then. Either
-needs no other session to hold the file; a session that opens meanwhile
-waits. Before the selection, Cocounit reads every table and index once.
+file and when it releases a file a session changed, so a build that
+saves ends with a compact file: pages written uncompressed shrink only
+then. Either needs no other session to hold the file; a session that
+opens meanwhile waits. Before the selection, Cocounit reads every table
+and index once.
+
+The selection opens the file read-only, which leaves it unchanged; while
+another JVM holds the file, it reads through that JVM instead. After its
+build-start compaction, the hold copies the file to
+`cocounit.mv.db.held`. At release, when no row changed, the hold opened
+the file alone and no other JVM holds its lock file once the hold closes
+it, the copy replaces
+the file in one atomic move. A build that saves nothing thus leaves the
+file's content and length as it found them; otherwise the copy is
+deleted. Accepted loss: a program that opens the file with plain H2 and
+its default lock, a pause of more than 25 ms between the release's
+lock-file check and its move, or a same-length write within the file
+system's time resolution between the copy and the hold's open, loses
+that program's saves. Its new test classes run again on the next build,
+but a failure or a changed dependency it recorded can be missed, so a
+test can be skipped.
 A damaged database, or one written by another H2 version, is deleted
 with a warning, and every test runs as on a first build. The old
 `.cocounit/cocounit.db` is never read.

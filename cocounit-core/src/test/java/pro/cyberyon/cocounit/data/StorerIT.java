@@ -184,6 +184,50 @@ public class StorerIT {
         }
     }
 
+    @Test
+    public void aReadOfAFileAnotherJvmServesSeesItsSaves() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        PrintStream err = System.err;
+        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
+        List<String> testClasses;
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE");
+                Statement statement = server.createStatement()) {
+            statement.execute(new String(FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql")),
+                    StandardCharsets.UTF_8));
+            statement.execute("INSERT INTO Test(className, methodName) VALUES ('p.ServedTest', '')");
+            System.setErr(new PrintStream(warnings, true));
+            try {
+                testClasses = new Storer(rootDir).loadTestClasses();
+            } finally {
+                System.setErr(err);
+            }
+        }
+
+        Assertions.assertEquals(Arrays.asList("p.ServedTest"), testClasses);
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+    }
+
+    @Test
+    public void aReleaseNeverReplacesAFileAnotherJvmServes() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        new Storer(rootDir).save("p.SavedTest", "", createDependencies(1));
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE");
+                Statement statement = server.createStatement()) {
+            statement.execute("INSERT INTO Test(className, methodName) VALUES ('p.EarlyTest', '')");
+            statement.execute("CHECKPOINT");
+            try {
+                new Storer(rootDir).hold();
+            } finally {
+                Storer.release();
+            }
+            statement.execute("INSERT INTO Test(className, methodName) VALUES ('p.LateTest', '')");
+        }
+
+        Assertions.assertEquals(Arrays.asList("p.EarlyTest", "p.LateTest", "p.SavedTest"),
+                new Storer(rootDir).loadTestClasses());
+        Assertions.assertFalse(new File(folder, "cocounit.mv.db.held").exists());
+    }
+
     /** Runs a round of test JVMs that split 40 classes; returns their outputs. */
     private List<String> saveRound(File rootDir, int children, int round) throws Exception {
         List<Process> processes = new ArrayList<Process>();
