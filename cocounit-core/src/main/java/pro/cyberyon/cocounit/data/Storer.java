@@ -28,6 +28,7 @@ import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
@@ -215,7 +216,7 @@ public final class Storer {
      * Returns the test classes, after deleting a damaged database.
      * Compacts a file whose chunks are filled below 98%.
      * Otherwise reads it read-only, which leaves it unchanged.
-     * A read-only file or a directory turns the Storer off.
+     * A read-only or unreadable file, or a directory, turns the Storer off.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
@@ -688,10 +689,14 @@ public final class Storer {
         return sDriverLoader;
     }
 
-    /** H2 would take a read-only file or a directory for a damaged file. */
+    /** H2 would take a read-only or unreadable file, or a directory, for a damaged file. */
     private IOException findReadOnly() {
         if (mDatabase.isDirectory()) {
             return new IOException("a directory is at its path");
+        }
+        // Only NOFOLLOW_LINKS sees a link that leads nowhere.
+        if (Files.exists(mDatabase.toPath(), LinkOption.NOFOLLOW_LINKS) && !Files.isReadable(mDatabase.toPath())) {
+            return new IOException("the file cannot be read");
         }
         // isWritable sees permission entries; it is false on missing files.
         return mDatabase.exists() && !Files.isWritable(mDatabase.toPath())
@@ -708,7 +713,7 @@ public final class Storer {
         return mIsOff;
     }
 
-    /** Warns once if the file is read-only or a directory, then loads and records nothing. */
+    /** Warns once if the file is read-only, unreadable or a directory, then loads and records nothing. */
     public void turnOffIfReadOnly() {
         IOException readOnlyFile = findReadOnly();
         if (readOnlyFile != null) {
