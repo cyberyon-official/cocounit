@@ -24,3 +24,4 @@ def output = step(project, 0, 0, *forks, 'clean', 'test')
     assert !output.contains(text): output
 }
 assert sizeOverCompacted(database) <= 1.5
+true

@@ -43,3 +43,4 @@ assert database.exists()
 // The root pom declares no Cocounit plugin.
 step(project, 0, 0, '-pl', 'application', 'cocounit:clean')
 assert !new File(application, 'cocounit.mv.db').exists()
+true

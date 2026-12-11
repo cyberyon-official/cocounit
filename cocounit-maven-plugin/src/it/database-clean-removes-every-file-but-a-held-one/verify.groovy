@@ -28,3 +28,4 @@ new org.h2.Driver().connect(url, new Properties()).withCloseable { holder ->
     }
     step(project, 0, 0, 'clean', 'test')
 }
+true

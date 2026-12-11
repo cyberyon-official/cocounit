@@ -21,3 +21,4 @@ def output = step(project, 0, 2, 'clean', 'test')
 
 assert !output.contains('WARNING: Cocounit'): output
 assert !lock.exists()
+true

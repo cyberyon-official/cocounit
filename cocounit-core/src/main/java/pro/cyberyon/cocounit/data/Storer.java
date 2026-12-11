@@ -23,9 +23,13 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -352,18 +356,19 @@ public final class Storer {
         }
     }
 
-    /** Whether another JVM holds the file; a missing one is not opened. */
+    /** Whether a JVM holds the file: H2 locks the file it holds. */
     public boolean isHeld() {
         if (!mDatabase.exists()) {
             return false;
         }
-        // Not open(true): its fallback would read through the holder.
-        try {
-            connect(READ_ONLY_SETTINGS).close();
-            return false;
-        } catch (SQLException ex) {
-            return BUSY_ERROR_CODES.contains(ex.getErrorCode());
-        } catch (Exception | LinkageError ex) {
+        // Not an H2 open: it also refuses beside a killed build's lock file.
+        try (FileChannel channel = FileChannel.open(mDatabase.toPath(), StandardOpenOption.READ);
+                FileLock lock = channel.tryLock(0, Long.MAX_VALUE, true)) {
+            return lock == null;
+        } catch (OverlappingFileLockException ex) {
+            // This JVM holds it.
+            return true;
+        } catch (IOException ex) {
             return false;
         }
     }
