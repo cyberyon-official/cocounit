@@ -224,7 +224,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             }
         } else if (isOn(Config.X_ENABLED_N)) {
             // The build's one warning: test JVMs then turn off silently.
-            new Storer(Config.createRootDir(parentdir)).turnOffIfReadOnly();
+            new Storer(Config.createRootDir(parentdir)).turnOffIfUnusable();
         }
         reportSelection(affectedClasses, forcedClasses, nonAffectedClasses);
         return nonAffectedClasses;

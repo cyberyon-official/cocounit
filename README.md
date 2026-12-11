@@ -169,6 +169,12 @@ tests whose dependencies it cannot read.  Possible causes:
   remove the entry or the link to select tests again;
 - a directory is at the database path: Cocounit leaves it in place, and
   every test runs; remove or move it to select tests again;
+- the module directory refuses new files (a permission entry denying file
+  creation), so H2 cannot write its lock file: Cocounit creates nothing
+  there; allow file creation to select tests again;
+- the lock file `cocounit.lock.db` cannot be read (a permission entry
+  denying read): Cocounit leaves it in place; remove the entry, or the
+  file while no build runs, to select tests again;
 - the path of the module holds a `;`, which H2 reads as a setting.
 
 A damaged database, or one written by another H2 version, is deleted
