@@ -159,7 +159,7 @@ public class AffectedChecker {
         Storer storer = Config.createStorer();
         DependencyAnalyzer analyzer = Config.createDepenencyAnalyzer(storer);
 
-        // Each open writes a chunk: one read for all classes.
+        // A read-write fallback writes a chunk: one read for all classes.
         List<String> testClasses = storer.loadTestClasses();
         Map<String, Set<RegData>> dependencies = storer.loadClassDependencies();
         for (String className : testClasses) {
