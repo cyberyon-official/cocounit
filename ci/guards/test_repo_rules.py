@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from _repo import ROOT, exists, files, path_like, prose_lines, read, rel
+from _repo import ROOT, assert_listed_exactly, counted_sites, exists, files, path_like, prose_lines, read, rel
 
 CLAUDE_MD_CEILING = 5000  # bytes
 
@@ -103,6 +103,14 @@ class Adrs(unittest.TestCase):
             self.assertTrue(text.startswith(f"# {path.name[:4]} "), f"{rel(path)}: title starts with its number")
             self.assertRegex(text, r"(?m)^Status: ", f"{rel(path)}: has a \"Status:\" line")
             self.assertIn(path.name, index, f"{rel(path)}: missing from docs/adr/README.md")
+
+    def test_maven_side_reads_no_config_state(self):
+        """ADR 0004: a Maven-side goal reads its module's options, never Config's static state."""
+        state = re.compile(r"\bConfig\.(?:\w+_V\b|loadConfig\b)")
+        found = counted_sites(lambda text: len(state.findall(text)),
+                              ["cocounit-maven-plugin/src/main/java/**/*.java",
+                               "cocounit-core/src/main/java/pro/cyberyon/cocounit/check/AffectedChecker.java"])
+        assert_listed_exactly(self, found, [])
 
 
 if __name__ == "__main__":

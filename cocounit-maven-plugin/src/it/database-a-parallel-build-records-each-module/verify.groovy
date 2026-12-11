@@ -8,7 +8,7 @@ def project = sample('childrenpom')
                 "    @org.junit.Test\n    public void test() {\n    }\n}\n", 'UTF-8')
     }
 }
-// Both children share options, as the selection reads JVM-global statics.
+// Both children share options.
 def arguments = ['-T', '2', '-DforkCount=3', '-DreuseForks=false', '-Dcocounit.xargs=hash.algorithm=MD5',
         'clean', 'test']
 def output = step(project, 0, 15, *arguments)
