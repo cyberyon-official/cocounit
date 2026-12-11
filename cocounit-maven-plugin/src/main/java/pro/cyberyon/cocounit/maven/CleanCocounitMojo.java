@@ -32,7 +32,7 @@ import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.Names;
 
 /**
- * Removes the Cocounit directory and the unheld database files.
+ * Removes the Cocounit directory and the database files no program holds, but a read-only database.
  */
 @Mojo(name = "clean", defaultPhase = LifecyclePhase.CLEAN)
 public class CleanCocounitMojo extends AbstractCocounitMojo {
@@ -57,6 +57,13 @@ public class CleanCocounitMojo extends AbstractCocounitMojo {
                 continue;
             }
             boolean isReadable = Files.isReadable(file.toPath());
+            // Windows deletes a read-only file: delete() clears the attribute.
+            if (isReadable && file.isFile() && file.getName().equals(Names.DATABASE_FILE_NAME)
+                    && !Files.isWritable(file.toPath())) {
+                getLog().warn("Cocounit keeps " + file + ": it is read-only. To delete it, clear its read-only"
+                        + " attribute or remove the permission entry denying write, then run cocounit:clean again.");
+                continue;
+            }
             if ((file.exists() && !isReadable) || (!file.delete() && file.exists())) {
                 String denied = isReadable ? "the delete" : "the read";
                 getLog().warn("Cocounit cannot delete " + file + ", and no build holds it: " + (file.isDirectory()
