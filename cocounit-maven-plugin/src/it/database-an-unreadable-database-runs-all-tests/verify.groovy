@@ -9,7 +9,8 @@ def checkRebuilt = {
     assert warnings(output) == 1: output
     step(project, 0, 0, 'clean', 'test')
 }
-step(project, 0, 5, 'clean', 'test')
+def first = step(project, 0, 5, 'clean', 'test')
+assert first.contains('no dependencies collected yet, all tests are run'): first
 
 new RandomAccessFile(database, 'rw').withCloseable { file ->
     byte[] garbage = new byte[(int) (file.length() - 8192)]
@@ -35,6 +36,8 @@ oldDriver.connect(url, new Properties()).withCloseable { connection ->
 checkRebuilt()
 
 new RandomAccessFile(database, 'rw').withCloseable { file -> file.setLength(0) }
+def statistics = step(project, 0, null, STATISTICS)
+assert statistics.contains('no recorded dependencies') && warnings(statistics) == 0: statistics
 def empty = step(project, 0, 5, 'clean', 'test')
 assert warnings(empty) == 0: empty
 
@@ -43,6 +46,7 @@ new org.h2.Driver().connect(url, new Properties()).withCloseable {
     held = step(project, 0, 5, '-Dcocounit.forcefailing=true', 'clean', 'test')
 }
 assert held.contains('WARNING: Cocounit'): held
+assert held.contains('all tests are run') && !held.contains('no dependencies collected yet'): held
 def beforeTests = held.substring(0, held.indexOf('T E S T S'))
 assert beforeTests.split('WARNING: Cocounit', -1).length == 2: beforeTests
 assert database.length() > 0
