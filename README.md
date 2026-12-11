@@ -104,7 +104,8 @@ A value in the `<configuration>` of the plugin overrides the property.
 next time): the database and H2's files beside it (lock, trace, temp),
 unless another build holds the database.  It leaves in place a
 directory at the database path and a file it may not delete, and says
-so.
+so.  It also keeps a database another program may hold open or it may
+not read, and warns when it cannot list the module directory.
 
 ### Selection report
 
