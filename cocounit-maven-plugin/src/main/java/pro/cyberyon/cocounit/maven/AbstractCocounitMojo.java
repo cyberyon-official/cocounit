@@ -23,6 +23,7 @@ import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Parameter;
 
 import java.io.BufferedReader;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
@@ -131,13 +132,23 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
         File testOutput = new File(module.getBuild().getTestOutputDirectory());
         boolean isTrusted;
         try (Stream<Path> paths = Files.walk(testOutput.toPath())) {
-            isTrusted = paths.map(Path::toString)
-                    .anyMatch(name -> name.endsWith(".class") && !name.endsWith("-info.class"));
+            isTrusted = paths
+                    .filter(path -> path.toString().endsWith(".class") && !path.toString().endsWith("-info.class"))
+                    .anyMatch(AbstractCocounitMojo::isClassFile);
         } catch (IOException | UncheckedIOException e) {
             // A missing or unreadable output keeps every class.
             isTrusted = false;
         }
         return !isTrusted || new File(testOutput, testClass.replace('.', '/') + ".class").isFile();
+    }
+
+    /** A test resource may be named *.class: only the magic number proves a class. */
+    private static boolean isClassFile(Path path) {
+        try (DataInputStream in = new DataInputStream(Files.newInputStream(path))) {
+            return in.readInt() == 0xCAFEBABE;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
