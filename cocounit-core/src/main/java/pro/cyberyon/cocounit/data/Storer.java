@@ -211,9 +211,11 @@ public final class Storer {
      * Returns the test classes, after deleting a damaged database.
      * Compacts a file whose chunks are filled below 98%.
      * Otherwise reads it read-only, which leaves it unchanged.
+     * A read-only file turns the Storer off.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
+        turnOffIfReadOnly();
         SQLException damage = findDamage();
         if (damage != null) {
             if (mDatabase.delete()) {
@@ -248,6 +250,7 @@ public final class Storer {
      * Returns the test classes of each class dependency's stored path.
      */
     public synchronized Map<String, Set<String>> loadTestClassesByDependency() {
+        turnOffIfReadOnly();
         Map<String, Set<String>> testClasses = new HashMap<String, Set<String>>();
         for (String[] row : select(SELECT_DEPENDENCIES + "Test.methodName = '' AND File.kind = 'CLASS'")) {
             testClasses.computeIfAbsent(row[0], path -> new HashSet<String>()).add(row[2]);
@@ -346,6 +349,22 @@ public final class Storer {
         } catch (Exception | LinkageError ex) {
             copy.delete();
             // The selection or the test JVMs warn once on this cause.
+        }
+    }
+
+    /** Whether another JVM holds the file; a missing one is not opened. */
+    public boolean isHeld() {
+        if (!mDatabase.exists()) {
+            return false;
+        }
+        // Not open(true): its fallback would read through the holder.
+        try {
+            connect(READ_ONLY_SETTINGS).close();
+            return false;
+        } catch (SQLException ex) {
+            return BUSY_ERROR_CODES.contains(ex.getErrorCode());
+        } catch (Exception | LinkageError ex) {
+            return false;
         }
     }
 
@@ -611,19 +630,31 @@ public final class Storer {
 
     /** DriverManager would load the project's drivers too early. */
     private Connection open(boolean readOnly) throws Exception {
-        File module = mDatabase.getParentFile();
-        module.mkdirs();
-        String url = "jdbc:h2:file:" + new File(module, Names.DATABASE_NAME)
-                + (readOnly ? READ_ONLY_SETTINGS : URL_SETTINGS);
+        IOException readOnlyFile = findReadOnly();
+        if (readOnlyFile != null) {
+            // Silent: the selection warned once for the build.
+            mIsOff = true;
+            throw readOnlyFile;
+        }
+        mDatabase.getParentFile().mkdirs();
+        if (readOnly) {
+            try {
+                return connect(READ_ONLY_SETTINGS);
+            } catch (SQLException ex) {
+                // Another JVM holds the file: read through it.
+                return connect(URL_SETTINGS);
+            }
+        }
+        return connect(URL_SETTINGS);
+    }
+
+    private Connection connect(String settings) throws Exception {
+        String url = "jdbc:h2:file:" + new File(mDatabase.getParentFile(), Names.DATABASE_NAME) + settings;
         try {
             return (Connection) Class.forName("org.h2.jdbc.JdbcConnection", true, getDriverLoader())
                     .getConstructor(String.class, Properties.class, String.class, Object.class, boolean.class)
                     .newInstance(url, new Properties(), "", "", false);
         } catch (InvocationTargetException ex) {
-            if (readOnly && ex.getCause() instanceof SQLException) {
-                // Another JVM holds the file: read through it.
-                return open(false);
-            }
             if (ex.getCause() instanceof Exception) {
                 throw (Exception) ex.getCause();
             }
@@ -652,7 +683,24 @@ public final class Storer {
         return sDriverLoader;
     }
 
+    /** H2 would take a read-only file for a damaged one. */
+    private IOException findReadOnly() {
+        // canWrite is false on a missing file too.
+        return mDatabase.exists() && !mDatabase.canWrite() ? new IOException("the file is read-only") : null;
+    }
+
+    /** The build's one warning: test JVMs then turn off silently. */
+    private void turnOffIfReadOnly() {
+        IOException readOnlyFile = findReadOnly();
+        if (readOnlyFile != null) {
+            turnOff(readOnlyFile);
+        }
+    }
+
     private void turnOff(Throwable cause) {
+        if (mIsOff) {
+            return;
+        }
         mIsOff = true;
         System.err.println("WARNING: Cocounit cannot use " + mDatabase + " (" + cause + "): it runs the tests whose"
                 + " dependencies it cannot read, and records nothing more in this JVM. Causes and remedies:"

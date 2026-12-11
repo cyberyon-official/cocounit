@@ -68,7 +68,7 @@ The probes that show selection works, on the copied project:
 1. **Nothing changed:** run `<repo>/mvnw -B -ntp test` again. Expected: the log says `Cocounit: 0 affected test classes to run`, and every class is `skipped` in `target/cocounit-selection.txt`.
 2. **One class changed:** edit a method body of `src/main/java/p/A.java`, then run again. Expected: `affected p.ATest` and `skipped p.BTest`; Surefire runs only `ATest`.
 3. **Debug info only:** change only a comment in `B.java`. Expected: nothing is affected, because checksums ignore debug info.
-4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `<repo>/mvnw cocounit:clean` removes `cocounit.mv.db` and `.cocounit/`, so the next run executes everything.
+4. **Escape hatches:** `-Dcocounit.forceall=true` runs every test; `<repo>/mvnw cocounit:clean` removes `.cocounit/` and the `cocounit.*` database files, so the next run executes everything.
 
 For a probe on another stack (JUnit 4, Failsafe, Mockito, parallel,
 modules, method selection), use the matching sample project; the

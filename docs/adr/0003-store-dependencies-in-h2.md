@@ -55,8 +55,14 @@ that program's saves. Its new test classes run again on the next build,
 but a failure or a changed dependency it recorded can be missed, so a
 test can be skipped.
 A damaged database, or one written by another H2 version, is deleted
-with a warning, and every test runs as on a first build. The old
+with a warning, and every test runs as on a first build. A read-only
+database is not damaged: Cocounit warns once that it cannot use it,
+loads nothing, runs every test and leaves the file unchanged. The old
 `.cocounit/cocounit.db` is never read.
+
+`cocounit:clean` deletes the database, H2's files beside it and the
+hold's copy. While another JVM holds the database, it deletes none of
+them and warns: a held file deleted breaks the build that holds it.
 
 H2 reads a `;` in the path as the start of its settings: a module whose
 path holds one gets a warning, and all its tests run.
