@@ -50,6 +50,7 @@ import java.net.URISyntaxException;
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.agent.CocounitAgent;
 import pro.cyberyon.cocounit.check.AffectedChecker;
+import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.util.Types;
 import pro.cyberyon.cocounit.util.FileUtil;
@@ -215,6 +216,9 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
                     }
                 }
             }
+        } else if (isOn(Config.X_ENABLED_N)) {
+            // The build's one warning: test JVMs then turn off silently.
+            new Storer(Config.createRootDir(parentdir)).turnOffIfReadOnly();
         }
         reportSelection(affectedClasses, forcedClasses, nonAffectedClasses);
         return nonAffectedClasses;
@@ -233,7 +237,10 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
         if (getForceall()) {
             getLog().info("Cocounit: all tests are run (forceall or x.enabled=false).");
         } else if (affectedClasses.isEmpty() && forcedClasses.isEmpty() && nonAffectedClasses.isEmpty()) {
-            getLog().info("Cocounit: no dependencies collected yet, all tests are run.");
+            // A non-empty file selects nothing when its Storer turned off or none of its classes remain.
+            getLog().info(new Storer(Config.createRootDir(parentdir)).isEmpty()
+                    ? "Cocounit: no dependencies collected yet, all tests are run."
+                    : "Cocounit: no usable dependencies, all tests are run.");
         } else {
             getLog().info("Cocounit: " + count(affectedClasses.size(), "affected test class") + " to run"
                     + (forcedClasses.isEmpty() ? "" : ", " + count(forcedClasses.size(), "failing test class") + " forced")

@@ -694,8 +694,13 @@ public final class Storer {
         return mDatabase.exists() && !mDatabase.canWrite() ? new IOException("the file is read-only") : null;
     }
 
-    /** The build's one warning: test JVMs then turn off silently. */
-    private void turnOffIfReadOnly() {
+    /** Whether the file is missing or empty; opens nothing. */
+    public boolean isEmpty() {
+        return mDatabase.length() == 0;
+    }
+
+    /** Warns once if the file is read-only, then loads and records nothing. */
+    public void turnOffIfReadOnly() {
         IOException readOnlyFile = findReadOnly();
         if (readOnlyFile != null) {
             turnOff(readOnlyFile);
