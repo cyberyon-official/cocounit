@@ -20,6 +20,7 @@ package pro.cyberyon.cocounit.util;
 import java.io.IOException;
 import java.net.JarURLConnection;
 import java.net.URL;
+import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -66,6 +67,11 @@ public final class Types {
 
     private static final String XTS_VM = Names.COCOUNIT_PACKAGE_VM.concat("/");
     private static final String XTS_BIN = internalToBinName(XTS_VM);
+
+    /** True for a jar class. No location means a directory. */
+    public static boolean isFromJar(CodeSource source) {
+        return source != null && source.getLocation() != null && !source.getLocation().getPath().endsWith("/");
+    }
 
     /**
      * Checks if class should be ignored when collecting dependencies.

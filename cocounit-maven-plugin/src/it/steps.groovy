@@ -108,6 +108,18 @@ checkOnlyUnrelatedTestIsSkipped = { File project, int tests, String... options -
     assertSkipped(project, 'p.UnrelatedTest')
 }
 
+// Shared-state scenarios: tests run from application, so lib.Cache loads from a jar.
+installSharedState = {
+    def project = sample('shared-state')
+    step(project, 0, null, 'install', '-pl', 'library', '-am')
+    project
+}
+
+editSharedState = { File application, String name, String before, String after ->
+    def file = new File(application, 'src/main/java/p/' + name + '.java')
+    file.setText(file.getText('UTF-8').replace(before, after), 'UTF-8')
+}
+
 // Mockito scenarios: each edit changes the bytecode, Mockito 5 needs Java 11.
 checkMocksAndSelection = { String... options ->
     def project = sample('junit5-mockito')
