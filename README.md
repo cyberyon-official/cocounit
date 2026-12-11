@@ -104,8 +104,9 @@ A value in the `<configuration>` of the plugin overrides the property.
 next time): the database and H2's files beside it (lock, trace, temp),
 unless another build holds the database.  It leaves in place a
 directory at the database path and a file it may not delete, and says
-so.  It also keeps a database another program may hold open or it may
-not read, and warns when it cannot list the module directory.
+so.  It also keeps a read-only database and a database another program
+may hold open or it may not read, and warns when it cannot list the
+module directory.
 
 ### Selection report
 
@@ -160,8 +161,9 @@ tests whose dependencies it cannot read.  Possible causes:
 
 - another program holds the database open: close that program;
 - the database is read-only (the read-only attribute, or a permission
-  entry denying write): Cocounit leaves it unchanged; clear the
-  attribute or remove the entry to select tests again;
+  entry denying write): Cocounit leaves it unchanged, and
+  `cocounit:clean` keeps it; clear the attribute or remove the entry to
+  select tests again, or to let `cocounit:clean` delete it;
 - the database cannot be read (a permission entry denying read, or a
   link at its path that leads nowhere): Cocounit leaves it in place;
   remove the entry or the link to select tests again;
