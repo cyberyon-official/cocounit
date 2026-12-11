@@ -103,7 +103,8 @@ skipped p.BTest
 
 Test classes without collected dependencies (e.g., new ones) always
 run and are not listed.  A deleted or renamed test class is not
-listed under its former name.  Run Maven with `-X` to also log the list.
+listed under its former name, unless the module has no test class
+left.  Run Maven with `-X` to also log the list.
 
 ### Database
 
