@@ -237,7 +237,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
         if (getForceall()) {
             getLog().info("Cocounit: all tests are run (forceall or x.enabled=false).");
         } else if (affectedClasses.isEmpty() && forcedClasses.isEmpty() && nonAffectedClasses.isEmpty()) {
-            // A non-empty file selects nothing when its Storer turned off or none of its classes remain.
+            // A file selects nothing when its Storer turned off or none of its classes remain.
             getLog().info(new Storer(Config.createRootDir(parentdir)).isEmpty()
                     ? "Cocounit: no dependencies collected yet, all tests are run."
                     : "Cocounit: no usable dependencies, all tests are run.");
