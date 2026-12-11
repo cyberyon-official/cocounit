@@ -690,8 +690,9 @@ public final class Storer {
 
     /** H2 would take a read-only file for a damaged one. */
     private IOException findReadOnly() {
-        // canWrite is false on a missing file too.
-        return mDatabase.exists() && !mDatabase.canWrite() ? new IOException("the file is read-only") : null;
+        // isWritable sees permission entries; it is false on missing files.
+        return mDatabase.exists() && !Files.isWritable(mDatabase.toPath())
+                ? new IOException("the file is read-only") : null;
     }
 
     /** Whether the file is missing or empty; opens nothing. */
