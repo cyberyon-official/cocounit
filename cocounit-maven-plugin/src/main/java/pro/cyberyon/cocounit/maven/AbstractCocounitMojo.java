@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.stream.Stream;
 
 import java.util.List;
@@ -134,6 +135,12 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
         try (Stream<Path> paths = Files.walk(testOutput.toPath())) {
             isTrusted = paths
                     .filter(path -> path.toString().endsWith(".class") && !path.toString().endsWith("-info.class"))
+                    .filter(path -> module.getTestResources().stream().noneMatch(resource -> {
+                        Path copied = resource.getTargetPath() == null
+                                ? testOutput.toPath() : testOutput.toPath().resolve(resource.getTargetPath());
+                        return path.startsWith(copied) && Files.isRegularFile(
+                                Paths.get(resource.getDirectory()).resolve(copied.relativize(path)));
+                    }))
                     .anyMatch(AbstractCocounitMojo::isClassFile);
         } catch (IOException | UncheckedIOException e) {
             // A missing or unreadable output keeps every class.
@@ -142,7 +149,7 @@ public abstract class AbstractCocounitMojo extends AbstractMojo {
         return !isTrusted || new File(testOutput, testClass.replace('.', '/') + ".class").isFile();
     }
 
-    /** A test resource may be named *.class: only the magic number proves a class. */
+    /** A file from elsewhere may be named *.class: the magic number proves a class. */
     private static boolean isClassFile(Path path) {
         try (DataInputStream in = new DataInputStream(Files.newInputStream(path))) {
             return in.readInt() == 0xCAFEBABE;
