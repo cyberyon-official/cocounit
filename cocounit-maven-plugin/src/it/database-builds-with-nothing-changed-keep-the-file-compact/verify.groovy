@@ -78,3 +78,4 @@ step(project, 0, 1, 'test')
 assert sizeOverCompacted(database) <= 1.5
 // The release kept the save: nothing runs again.
 step(project, 0, 0, 'test')
+true
