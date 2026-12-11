@@ -140,8 +140,9 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
         for (MavenProject module : session.getAllProjects()) {
             Storer storer = new Storer(Config.createRootDir(findParentdir(module)));
             storer.loadTestClassesByDependency().forEach((path, tests) -> {
+                tests.removeIf(test -> !isInTestOutput(module, test));
                 Matcher matcher = CLASS_PATH.matcher(path);
-                if (matcher.matches()
+                if (!tests.isEmpty() && matcher.matches()
                         && (!path.startsWith(REPOSITORY) || moduleJars.stream().anyMatch(path::startsWith))) {
                     testClasses.computeIfAbsent(matcher.group(1).replace('/', '.'), name -> new TreeSet<String>())
                             .addAll(tests);
