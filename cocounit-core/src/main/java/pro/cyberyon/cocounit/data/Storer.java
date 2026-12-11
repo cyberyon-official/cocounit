@@ -28,9 +28,11 @@ import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.AccessMode;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
@@ -124,6 +126,8 @@ public final class Storer {
 
     private final File mDatabase;
 
+    private final File mLock;
+
     /** Symbolic root to the URL of its current directory */
     private final Map<String, String> mRoots = new LinkedHashMap<String, String>();
 
@@ -135,6 +139,7 @@ public final class Storer {
     public Storer(File rootDir) {
         File module = rootDir.getAbsoluteFile().getParentFile();
         this.mDatabase = new File(module, Names.DATABASE_FILE_NAME);
+        this.mLock = new File(module, Names.DATABASE_NAME + ".lock.db");
 
         String core = Types.getResource(Storer.class).toExternalForm();
         int repositoryEnd = core.lastIndexOf(CORE_REPOSITORY_PATH);
@@ -221,11 +226,11 @@ public final class Storer {
      * Returns the test classes, after deleting a damaged database.
      * Compacts a file whose chunks are filled below 98%.
      * Otherwise reads it read-only, which leaves it unchanged.
-     * A read-only or unreadable file, or a directory, turns the Storer off.
+     * A cause {@code findUnusable} finds turns the Storer off.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
-        turnOffIfReadOnly();
+        turnOffIfUnusable();
         SQLException damage = findDamage();
         if (damage != null) {
             if (mDatabase.delete()) {
@@ -260,7 +265,7 @@ public final class Storer {
      * Returns the test classes of each class dependency's stored path.
      */
     public synchronized Map<String, Set<String>> loadTestClassesByDependency() {
-        turnOffIfReadOnly();
+        turnOffIfUnusable();
         Map<String, Set<String>> testClasses = new HashMap<String, Set<String>>();
         for (String[] row : select(SELECT_DEPENDENCIES + "Test.methodName = '' AND File.kind = 'CLASS'")) {
             testClasses.computeIfAbsent(row[0], path -> new HashSet<String>()).add(row[2]);
@@ -302,7 +307,6 @@ public final class Storer {
     public void hold() {
         File module = mDatabase.getParentFile();
         File copy = new File(module, Names.DATABASE_FILE_NAME + ".held");
-        File lock = new File(module, Names.DATABASE_NAME + ".lock.db");
         try {
             compactAtBuildStart();
             long length = mDatabase.length();
@@ -346,7 +350,7 @@ public final class Storer {
                             }
                         }
                         // H2 writes the lock file 25 ms before opening the file.
-                        if (isUnchanged && !lock.exists()) {
+                        if (isUnchanged && !mLock.exists()) {
                             Files.move(copy.toPath(), mDatabase.toPath(), StandardCopyOption.REPLACE_EXISTING,
                                     StandardCopyOption.ATOMIC_MOVE);
                         }
@@ -645,11 +649,11 @@ public final class Storer {
 
     /** DriverManager would load the project's drivers too early. */
     private Connection open(boolean readOnly) throws Exception {
-        IOException readOnlyFile = findReadOnly();
-        if (readOnlyFile != null) {
+        IOException unusable = findUnusable();
+        if (unusable != null) {
             // Silent: the selection warned once for the build.
             mIsOff = true;
-            throw readOnlyFile;
+            throw unusable;
         }
         mDatabase.getParentFile().mkdirs();
         if (readOnly) {
@@ -698,8 +702,11 @@ public final class Storer {
         return sDriverLoader;
     }
 
-    /** H2 would take a read-only or unreadable file, or a directory, for a damaged file. */
-    private IOException findReadOnly() {
+    /**
+     * H2 fails on a directory at the path, an unreadable or read-only file,
+     * a directory refusing new files, or an unreadable lock file.
+     */
+    private IOException findUnusable() {
         if (mDatabase.isDirectory()) {
             return new IOException("a directory is at its path");
         }
@@ -708,13 +715,28 @@ public final class Storer {
             return new IOException("the file cannot be read");
         }
         // isWritable sees permission entries; it is false on missing files.
-        return mDatabase.exists() && !Files.isWritable(mDatabase.toPath())
-                ? new IOException("the file is read-only") : null;
+        if (mDatabase.exists() && !Files.isWritable(mDatabase.toPath())) {
+            return new IOException("the file is read-only");
+        }
+        // A missing directory is no cause: open() creates it.
+        File module = mDatabase.getParentFile();
+        if (module.isDirectory() && !Files.isWritable(module.toPath())) {
+            return new IOException("its directory refuses new files");
+        }
+        // Another JVM may delete the lock between two checks.
+        try {
+            mLock.toPath().getFileSystem().provider().checkAccess(mLock.toPath(), AccessMode.READ);
+            return null;
+        } catch (NoSuchFileException ex) {
+            return null;
+        } catch (IOException ex) {
+            return new IOException("its lock file cannot be read");
+        }
     }
 
     /** Whether the file is missing, or empty and usable; opens nothing. */
     public boolean isEmpty() {
-        return mDatabase.length() == 0 && findReadOnly() == null;
+        return mDatabase.length() == 0 && findUnusable() == null;
     }
 
     /** Whether this Storer turned itself off, warned or silent. */
@@ -722,11 +744,11 @@ public final class Storer {
         return mIsOff;
     }
 
-    /** Warns once if the file is read-only, unreadable or a directory, then loads and records nothing. */
-    public void turnOffIfReadOnly() {
-        IOException readOnlyFile = findReadOnly();
-        if (readOnlyFile != null) {
-            turnOff(readOnlyFile);
+    /** Warns once on a cause {@code findUnusable} finds, then loads and records nothing. */
+    public void turnOffIfUnusable() {
+        IOException unusable = findUnusable();
+        if (unusable != null) {
+            turnOff(unusable);
         }
     }
 

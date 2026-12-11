@@ -520,11 +520,11 @@ public class StorerIT {
             for (File module : Arrays.asList(a, a, b)) {
                 storers.add(new Storer(Config.createRootDir(module)));
             }
-            storers.forEach(Storer::turnOffIfReadOnly);
+            storers.forEach(Storer::turnOffIfUnusable);
             beforeRelease = warnings.toString();
             Storer.release();
             Storer nextBuild = new Storer(Config.createRootDir(a));
-            nextBuild.turnOffIfReadOnly();
+            nextBuild.turnOffIfUnusable();
             storers.add(nextBuild);
         } finally {
             System.setErr(err);
