@@ -215,7 +215,7 @@ public final class Storer {
      * Returns the test classes, after deleting a damaged database.
      * Compacts a file whose chunks are filled below 98%.
      * Otherwise reads it read-only, which leaves it unchanged.
-     * A read-only file turns the Storer off.
+     * A read-only file or a directory turns the Storer off.
      * No test JVM may be running.
      */
     public synchronized List<String> loadTestClasses() {
@@ -688,19 +688,27 @@ public final class Storer {
         return sDriverLoader;
     }
 
-    /** H2 would take a read-only file for a damaged one. */
+    /** H2 would take a read-only file or a directory for a damaged file. */
     private IOException findReadOnly() {
+        if (mDatabase.isDirectory()) {
+            return new IOException("a directory is at its path");
+        }
         // isWritable sees permission entries; it is false on missing files.
         return mDatabase.exists() && !Files.isWritable(mDatabase.toPath())
                 ? new IOException("the file is read-only") : null;
     }
 
-    /** Whether the file is missing or empty; opens nothing. */
+    /** Whether the file is missing, or empty and usable; opens nothing. */
     public boolean isEmpty() {
-        return mDatabase.length() == 0;
+        return mDatabase.length() == 0 && findReadOnly() == null;
     }
 
-    /** Warns once if the file is read-only, then loads and records nothing. */
+    /** Whether this Storer turned itself off, warned or silent. */
+    public synchronized boolean isOff() {
+        return mIsOff;
+    }
+
+    /** Warns once if the file is read-only or a directory, then loads and records nothing. */
     public void turnOffIfReadOnly() {
         IOException readOnlyFile = findReadOnly();
         if (readOnlyFile != null) {
