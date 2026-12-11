@@ -17,6 +17,7 @@
 
 package pro.cyberyon.cocounit.maven;
 
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 
@@ -127,6 +128,9 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     @Parameter(property = "cocounit.xargs", defaultValue = "")
     protected String xargs;
 
+    @Parameter(defaultValue = "${session}", readonly = true)
+    protected MavenSession session;
+
     public boolean getForcefailing() {
         return isOn(Config.FORCE_FAILING_N);
     }
@@ -193,6 +197,8 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     // INTERNAL
 
     protected List<String> computeNonAffectedClasses() {
+        // Any goal here can warn: its build end re-arms it.
+        DynamicSelectCocounitMojo.releaseAtSessionEnd(session.getRequest());
         List<String> nonAffectedClasses = new ArrayList<String>();
         Set<String> affectedClasses = new TreeSet<String>();
         List<String> forcedClasses = new ArrayList<String>();

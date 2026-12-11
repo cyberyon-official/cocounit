@@ -131,6 +131,8 @@ public class StatisticsCocounitMojo extends AbstractCocounitMojo {
     // INTERNAL
 
     private Map<String, Set<String>> loadTestClasses() throws MojoExecutionException {
+        // This goal can warn: its build end re-arms it.
+        DynamicSelectCocounitMojo.releaseAtSessionEnd(session.getRequest());
         List<String> moduleJars = new ArrayList<String>();
         for (MavenProject module : session.getAllProjects()) {
             moduleJars.add(REPOSITORY + module.getGroupId().replace('.', '/') + "/" + module.getArtifactId() + "/");
