@@ -66,9 +66,9 @@ public final class CoverageMonitor {
     private static final String TMP_FILE_PREFIX = "file:/tmp/";
     private static final String TMP_JAR_PREFIX = "jar:file:/tmp/";
 
-    /** H2's own files: org.h2.engine.Constants.SUFFIX_*, and .<id>.temp.db */
+    /** H2's own files, .<id>.temp.db, and the copy Storer.hold makes */
     private static final List<String> DATABASE_FILE_SUFFIXES = Arrays.asList(".mv.db", ".lock.db", ".trace.db",
-            ".mv.db.tempFile", ".mv.db.newFile", ".mv.db.temp");
+            ".mv.db.tempFile", ".mv.db.newFile", ".mv.db.temp", ".mv.db.held");
 
     /** H2's threads load the driver's classes from Cocounit's jar. */
     private static final File CORE_LOCATION = findCoreLocation();
@@ -544,7 +544,8 @@ public final class CoverageMonitor {
         }
     }
 
-    private static boolean isDatabaseFileName(String name) {
+    /** Also matches H2's temp files, whose suffix carries an id. */
+    public static boolean isDatabaseFileName(String name) {
         if (!name.startsWith(Names.DATABASE_NAME + ".")) {
             return false;
         }
