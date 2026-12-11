@@ -102,7 +102,9 @@ A value in the `<configuration>` of the plugin overrides the property.
 
 `mvn cocounit:clean` removes the collected dependencies (all tests run
 next time): the database and H2's files beside it (lock, trace, temp),
-unless another build holds the database.
+unless another build holds the database.  It leaves in place a
+directory at the database path and a file it may not delete, and says
+so.
 
 ### Selection report
 
@@ -159,6 +161,9 @@ tests whose dependencies it cannot read.  Possible causes:
 - the database is read-only (the read-only attribute, or a permission
   entry denying write): Cocounit leaves it unchanged; clear the
   attribute or remove the entry to select tests again;
+- the database cannot be read (a permission entry denying read, or a
+  link at its path that leads nowhere): Cocounit leaves it in place;
+  remove the entry or the link to select tests again;
 - a directory is at the database path: Cocounit leaves it in place, and
   every test runs; remove or move it to select tests again;
 - the path of the module holds a `;`, which H2 reads as a setting.
