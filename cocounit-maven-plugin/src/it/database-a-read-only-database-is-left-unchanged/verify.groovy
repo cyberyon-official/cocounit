@@ -13,7 +13,7 @@ def assertLeftUnchanged = { String output, String hash, File file = database ->
     def warning = output.readLines().find { it.contains('WARNING: Cocounit') }
     assert warning.contains('read-only') && !warning.contains('deletes it'): warning
     assert sha256(file) == hash
-    assert !file.canWrite()
+    assert !Files.isWritable(file.toPath())
     assert !new File(file.parentFile, 'cocounit.mv.db.held').exists()
     assert !new File(file.parentFile, 'cocounit.lock.db').exists()
 }
@@ -52,5 +52,16 @@ try {
 } finally {
     // Windows cannot delete a read-only file.
     databases.each { it.setWritable(true) }
+}
+
+// A permission entry denying write leaves canWrite true on Windows.
+if (WINDOWS) {
+    // Write rights only: the file stays readable and deletable.
+    def deny = System.getProperty('user.name') + ':(WD,AD,WEA,WA)'
+    assert ['icacls', database.path, '/deny', deny].execute().waitFor() == 0
+    def output = step(project, 0, 5, 'clean', 'test')
+    assertLeftUnchanged(output, hash)
+    assertAllTestsRun(output)
+    assertLeftUnchanged(step(project, 0, null, STATISTICS), hash)
 }
 true
