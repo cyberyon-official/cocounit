@@ -81,7 +81,8 @@ to always rerun failing tests:
 A value in the `<configuration>` of the plugin overrides the property.
 
 `mvn cocounit:clean` removes the collected dependencies (all tests run
-next time).
+next time): the database and H2's files beside it (lock, trace, temp),
+unless another build holds the database.
 
 ### Selection report
 
@@ -134,6 +135,8 @@ When Cocounit cannot use the database, it prints a warning and runs the
 tests whose dependencies it cannot read.  Possible causes:
 
 - another program holds the database open: close that program;
+- the database is read-only: Cocounit leaves it unchanged; make it
+  writable to select tests again;
 - the path of the module holds a `;`, which H2 reads as a setting.
 
 A damaged database, or one written by another H2 version, is deleted

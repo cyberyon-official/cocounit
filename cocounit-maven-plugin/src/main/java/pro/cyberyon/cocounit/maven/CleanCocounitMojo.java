@@ -24,24 +24,32 @@ import org.apache.maven.plugins.annotations.Mojo;
 
 import java.io.File;
 
+import pro.cyberyon.cocounit.Config;
+import pro.cyberyon.cocounit.data.Storer;
+import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.Names;
 
 /**
- * Removes the Cocounit directory and the database.
+ * Removes the Cocounit directory and the unheld database files.
  */
 @Mojo(name = "clean", defaultPhase = LifecyclePhase.CLEAN)
 public class CleanCocounitMojo extends AbstractCocounitMojo {
 
     public void execute() throws MojoExecutionException {
-        File dotCocounit = new File(parentdir, Names.COCOUNIT_ROOT_DIR_NAME);
+        File dotCocounit = Config.createRootDir(parentdir);
         if (dotCocounit.exists()) {
             FileUtil.deleteDirectory(dotCocounit);
         }
-        File database = new File(parentdir, Names.DATABASE_FILE_NAME);
-        if (!database.delete() && database.exists()) {
-            getLog().warn("Cocounit cannot delete " + database + ": another program may hold it open. Close that"
-                    + " program, then run cocounit:clean again.");
+        // Linux unlinks a held file: its build would lose it.
+        boolean isHeld = new Storer(dotCocounit).isHeld();
+        File[] files = isHeld ? new File[] { new File(parentdir, Names.DATABASE_FILE_NAME) }
+                : parentdir.listFiles((directory, name) -> CoverageMonitor.isDatabaseFileName(name));
+        for (File file : files == null ? new File[0] : files) {
+            if (isHeld || !file.delete() && file.exists()) {
+                getLog().warn("Cocounit cannot delete " + file + ": another program may hold it open. Close that"
+                        + " program, then run cocounit:clean again.");
+            }
         }
     }
 }
