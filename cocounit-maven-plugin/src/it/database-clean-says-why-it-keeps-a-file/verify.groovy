@@ -42,23 +42,28 @@ try {
     }
 }
 
-// unlistable directory
+// unlistable directory: Linux Maven cannot build from one.
+def databases = new File(project, 'databases')
+def kept = new File(databases, 'cocounit.mv.db')
+assert databases.mkdirs()
+kept.setText('old', 'UTF-8')
 if (WINDOWS) {
-    assert ['icacls', project.path, '/deny', user + ':(RD)'].execute().waitFor() == 0
+    assert ['icacls', databases.path, '/deny', user + ':(RD)'].execute().waitFor() == 0
 } else {
     // Root lists an unreadable directory: the scenario would prove nothing.
-    assert project.setReadable(false) && project.list() == null
+    assert databases.setReadable(false) && databases.list() == null
 }
 try {
-    def unlisted = step(project, 0, null, 'cocounit:clean')
+    def unlisted = step(project, 0, null, '-Dcocounit.parentdir=' + databases.path, 'cocounit:clean')
     def warnings = unlisted.readLines().findAll { it.contains('WARNING') && it.contains('cannot list') }
     assert warnings.size() == 1: unlisted
-    assert warnings[0].contains(project.path) && warnings[0].contains('check its permissions'): unlisted
+    assert warnings[0].contains(databases.path) && warnings[0].contains('check its permissions'): unlisted
+    assert kept.exists()
 } finally {
     if (WINDOWS) {
-        assert ['icacls', project.path, '/remove:d', user].execute().waitFor() == 0
+        assert ['icacls', databases.path, '/remove:d', user].execute().waitFor() == 0
     } else {
-        project.setReadable(true)
+        databases.setReadable(true)
     }
 }
 true
