@@ -46,9 +46,14 @@ public class CleanCocounitMojo extends AbstractCocounitMojo {
         File[] files = isHeld ? new File[] { new File(parentdir, Names.DATABASE_FILE_NAME) }
                 : parentdir.listFiles((directory, name) -> CoverageMonitor.isDatabaseFileName(name));
         for (File file : files == null ? new File[0] : files) {
-            if (isHeld || !file.delete() && file.exists()) {
+            if (isHeld) {
                 getLog().warn("Cocounit cannot delete " + file + ": another program may hold it open. Close that"
                         + " program, then run cocounit:clean again.");
+            } else if (!file.delete() && file.exists()) {
+                getLog().warn("Cocounit cannot delete " + file + ", and no build holds it: " + (file.isDirectory()
+                        ? "a directory is at the database path. cocounit:clean leaves it in place: remove it by hand."
+                        : "a permission denies the delete. cocounit:clean leaves it in place: check its permissions,"
+                                + " or remove it by hand."));
             }
         }
     }
