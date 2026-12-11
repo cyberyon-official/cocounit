@@ -23,6 +23,7 @@ import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 
 import java.io.File;
+import java.nio.file.Files;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.data.Storer;
@@ -45,15 +46,23 @@ public class CleanCocounitMojo extends AbstractCocounitMojo {
         boolean isHeld = new Storer(dotCocounit).isHeld();
         File[] files = isHeld ? new File[] { new File(parentdir, Names.DATABASE_FILE_NAME) }
                 : parentdir.listFiles((directory, name) -> CoverageMonitor.isDatabaseFileName(name));
+        if (files == null && parentdir.isDirectory()) {
+            getLog().warn("Cocounit cannot list " + parentdir + ": a permission denies it. cocounit:clean leaves its"
+                    + " database files in place: check its permissions.");
+        }
         for (File file : files == null ? new File[0] : files) {
             if (isHeld) {
                 getLog().warn("Cocounit cannot delete " + file + ": another program may hold it open. Close that"
                         + " program, then run cocounit:clean again.");
-            } else if (!file.delete() && file.exists()) {
+                continue;
+            }
+            boolean isReadable = Files.isReadable(file.toPath());
+            if ((file.exists() && !isReadable) || (!file.delete() && file.exists())) {
+                String denied = isReadable ? "the delete" : "the read";
                 getLog().warn("Cocounit cannot delete " + file + ", and no build holds it: " + (file.isDirectory()
                         ? "a directory is at the database path. cocounit:clean leaves it in place: remove it by hand."
-                        : "a permission denies the delete. cocounit:clean leaves it in place: check its permissions,"
-                                + " or remove it by hand."));
+                        : "a permission denies " + denied + ". cocounit:clean leaves it in place: check its"
+                                + " permissions, or remove it by hand."));
             }
         }
     }

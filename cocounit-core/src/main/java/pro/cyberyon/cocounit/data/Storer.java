@@ -27,6 +27,8 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.StandardCopyOption;
@@ -360,7 +362,7 @@ public final class Storer {
         }
     }
 
-    /** Whether a JVM holds the file: H2 locks the file it holds. */
+    /** Whether a program holds the file: H2 locks it, others may refuse sharing. */
     public boolean isHeld() {
         if (!mDatabase.exists()) {
             return false;
@@ -372,6 +374,9 @@ public final class Storer {
         } catch (OverlappingFileLockException ex) {
             // This JVM holds it.
             return true;
+        } catch (FileSystemException ex) {
+            // A Windows sharing violation has no subclass; its message is localized.
+            return !(ex instanceof AccessDeniedException);
         } catch (IOException ex) {
             return false;
         }
