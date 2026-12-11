@@ -78,8 +78,6 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
             }
         }
 
-        checkIfCocounitDirCanBeCreated();
-
         if (isRestoreGoalPresent()) {
             super.execute();
         } else {
@@ -108,19 +106,6 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
     }
 
     // INTERNAL
-
-    /**
-     * Checks if .cocounit directory can be created. For example, the
-     * problems can happen if there is no sufficient permission.
-     */
-    private void checkIfCocounitDirCanBeCreated() throws MojoExecutionException {
-        File cocounitDir = Config.createRootDir(parentdir);
-        // If .cocounit does not exist and cannot be created, let them
-        // know.  (We also remove directory if successfully created.)
-        if (!cocounitDir.exists() && (!cocounitDir.mkdirs() || !cocounitDir.delete())) {
-            throw new MojoExecutionException("Cannot create Cocounit directory in " + parentdir);
-        }
-    }
 
     /**
      * Implements 'select' that does not require changes to any
