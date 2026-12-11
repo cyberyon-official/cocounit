@@ -41,6 +41,23 @@ assert statistics.contains('no recorded dependencies') && warnings(statistics) =
 def empty = step(project, 0, 5, 'clean', 'test')
 assert warnings(empty) == 0: empty
 
+new RandomAccessFile(database, 'rw').withCloseable { file -> file.setLength(0) }
+assert database.setWritable(false)
+try {
+    // Run as root, the file would stay writable.
+    assert !database.canWrite()
+    def readOnly = step(project, 0, 5, 'clean', 'test')
+    assert warnings(readOnly) == 1 && readOnly.contains('read-only'): readOnly
+    assert readOnly.contains('no usable dependencies, all tests are run'): readOnly
+    assert !readOnly.contains('no dependencies collected yet'): readOnly
+    def readOnlyStatistics = step(project, 0, null, STATISTICS)
+    assert warnings(readOnlyStatistics) == 1 && readOnlyStatistics.contains('read-only'): readOnlyStatistics
+    assert !readOnlyStatistics.contains('no recorded dependencies'): readOnlyStatistics
+    assert database.length() == 0
+} finally {
+    database.setWritable(true)
+}
+
 def held = null
 new org.h2.Driver().connect(url, new Properties()).withCloseable {
     held = step(project, 0, 5, '-Dcocounit.forcefailing=true', 'clean', 'test')
@@ -50,4 +67,16 @@ assert held.contains('all tests are run') && !held.contains('no dependencies col
 def beforeTests = held.substring(0, held.indexOf('T E S T S'))
 assert beforeTests.split('WARNING: Cocounit', -1).length == 2: beforeTests
 assert database.length() > 0
+
+assert database.delete() && database.mkdir()
+def directory = step(project, 0, 5, 'clean', 'test')
+assert warnings(directory) == 1 && directory.contains('directory'): directory
+assert directory.contains('no usable dependencies, all tests are run'): directory
+assert !directory.contains('no dependencies collected yet'): directory
+def directoryStatistics = step(project, 0, null, STATISTICS)
+assert warnings(directoryStatistics) == 1 && directoryStatistics.contains('directory'): directoryStatistics
+assert !directoryStatistics.contains('no recorded dependencies'): directoryStatistics
+assert database.isDirectory()
+def readme = new File(itDirectory, '../../../README.md').getText('UTF-8')
+assert readme.contains('directory is at the database path')
 true

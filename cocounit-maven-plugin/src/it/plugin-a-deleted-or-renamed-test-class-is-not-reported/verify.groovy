@@ -23,6 +23,9 @@ assert lines.count { it.endsWith(' p.ATest') } == 1: lines
 def aTest = new File(tests, 'ATest.java')
 new File(tests, 'CTest.java').setText(aTest.getText('UTF-8').replace('ATest', 'CTest'), 'UTF-8')
 assert aTest.delete()
+// No recorded class is left in the test output.
+def renamed = step(project, 0, null, 'clean', 'test-compile', STATISTICS)
+assert renamed.contains('no recorded dependencies') && !renamed.contains('WARNING: Cocounit'): renamed
 step(project, 0, 3, '-Dcocounit.methodselection=true', 'clean', 'test')
 assert selectionEntries(project) == []
 step(project, 0, 0, '-Dcocounit.methodselection=true', 'clean', 'test')

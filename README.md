@@ -159,6 +159,8 @@ tests whose dependencies it cannot read.  Possible causes:
 - the database is read-only (the read-only attribute, or a permission
   entry denying write): Cocounit leaves it unchanged; clear the
   attribute or remove the entry to select tests again;
+- a directory is at the database path: Cocounit leaves it in place, and
+  every test runs; remove or move it to select tests again;
 - the path of the module holds a `;`, which H2 reads as a setting.
 
 A damaged database, or one written by another H2 version, is deleted
