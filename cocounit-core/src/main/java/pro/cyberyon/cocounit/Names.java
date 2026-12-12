@@ -72,13 +72,11 @@ public final class Names {
     // Names of several files used by the tool.
     public static final String RUN_INFO_FILE_NAME = "run.info";
     public static final String VERBOSE_FILE_NAME = "verbose.output";
-    public static final String HASHER_CACHE_FILE_NAME = "hasher-cache.txt";
     public static final String META_FILE_NAME = "META";
 
     /** Names of all files used by the tool */
     public static final String[] ALL_FILE_NAMES = {
         RUN_INFO_FILE_NAME,
         VERBOSE_FILE_NAME,
-        HASHER_CACHE_FILE_NAME,
         META_FILE_NAME, };
 }
