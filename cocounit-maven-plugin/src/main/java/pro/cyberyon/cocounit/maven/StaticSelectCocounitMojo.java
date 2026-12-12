@@ -44,6 +44,7 @@ import java.util.Iterator;
 import java.util.Collections;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 import java.net.URL;
 import java.net.URISyntaxException;
@@ -203,12 +204,11 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
         Set<String> affectedClasses = new TreeSet<String>();
         List<String> forcedClasses = new ArrayList<String>();
         if (!getForceall()) {
-            // The test JVM writes the debug log, not Maven.
-            String options = getOptions() + ",debug.mode=NONE";
+            String options = getOptions();
+            Consumer<String> debugLog = isOn(Config.DEBUG_N) ? line -> getLog().debug("Cocounit: " + line) : line -> { };
             // Surefire runs the test JVM in basedir by default.
             nonAffectedClasses = new ArrayList<String>(
-                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses,
-                        line -> getLog().debug("Cocounit: " + line)));
+                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses, debugLog));
             // Only affected: a gone class's own file is missing.
             affectedClasses.removeIf(name -> !isInTestOutput(project, name));
 

@@ -181,7 +181,7 @@ public final class Config {
 
     @Opt(desc = "Enable/disable debug mode.")
     public static boolean DEBUG_V = false;
-    protected static final String DEBUG_N = "debug";
+    public static final String DEBUG_N = "debug";
 
     public static boolean X_LOG_RUNS_V = false;
     protected static final String X_LOG_RUNS_N = "x.log.runs";
@@ -470,9 +470,21 @@ public final class Config {
     }
 
     public static Hasher createHasher() {
-        return X_SAVE_HASHER_CACHE_V ? new FileCachingHasher(Config.HASH_ALGORITHM_V,
-                Config.HASH_WITHOUT_DEBUGINFO_V, new File(Config.ROOT_DIR_V, "hasher-cache.txt")) : new Hasher(
-                Config.HASH_ALGORITHM_V, Config.HASH_WITHOUT_DEBUGINFO_V);
+        return createHasher(HASH_ALGORITHM_V, HASH_WITHOUT_DEBUGINFO_V, X_SAVE_HASHER_CACHE_V, DEPENDENCIES_NIO_V,
+                new File(ROOT_DIR_V));
+    }
+
+    /** The hasher of a Maven-side goal, read from its module's options (ADR 0004). */
+    public static Hasher createHasher(Properties options, File rootDir) {
+        return createHasher(Hasher.Algorithm.fromString(options.getProperty(HASH_ALGORITHM_N)),
+                getBoolean(options, HASH_WITHOUT_DEBUGINFO_N, true), getBoolean(options, X_SAVE_HASHER_CACHE_N, false),
+                getString(options, DEPENDENCIES_NIO_N, ""), rootDir);
+    }
+
+    private static Hasher createHasher(Hasher.Algorithm algorithm, boolean isSemanticHashing, boolean isCacheSaved,
+            String trackedExtensions, File rootDir) {
+        return isCacheSaved ? new FileCachingHasher(algorithm, isSemanticHashing, trackedExtensions,
+                new File(rootDir, "hasher-cache.txt")) : new Hasher(algorithm, isSemanticHashing, trackedExtensions);
     }
 
     public static DependencyAnalyzer createDepenencyAnalyzer(Storer storer) {

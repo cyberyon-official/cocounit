@@ -231,6 +231,7 @@ public final class Storer {
      */
     public synchronized List<String> loadTestClasses() {
         turnOffIfUnusable();
+        finishKilledCompaction();
         SQLException damage = findDamage();
         if (damage != null) {
             if (mDatabase.delete()) {
@@ -308,6 +309,7 @@ public final class Storer {
         File module = mDatabase.getParentFile();
         File copy = new File(module, Names.DATABASE_FILE_NAME + ".held");
         try {
+            finishKilledCompaction();
             compactAtBuildStart();
             long length = mDatabase.length();
             FileTime modified = null;
@@ -345,6 +347,8 @@ public final class Storer {
                         try (Connection held = connection) {
                             isUnchanged = keptAt != null && keptAt.equals(selectOpened(held));
                             if (!isUnchanged) {
+                                // H2's fill rate ignores commits not yet written.
+                                held.createStatement().execute("CHECKPOINT SYNC");
                                 // No test JVM runs: the build-start bound.
                                 compactIfSparse(held, 98);
                             }
@@ -400,6 +404,24 @@ public final class Storer {
     }
 
     // INTERNAL
+
+    /** Ends a killed compaction from a read-only open. */
+    private void finishKilledCompaction() {
+        // Any H2 open deletes it; a writing open damages the file.
+        File tempFile = new File(mDatabase.getPath() + ".tempFile");
+        if (mIsOff || findUnusable() != null || !tempFile.exists() || isHeld()) {
+            return;
+        }
+        try {
+            Class.forName("org.h2.mvstore.MVStoreTool", true, getDriverLoader())
+                    .getMethod("compact", String.class, String.class, boolean.class)
+                    .invoke(null, mDatabase.getPath(), tempFile.getPath(), true);
+            Files.move(tempFile.toPath(), mDatabase.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception | LinkageError ex) {
+            // The next open deletes the temp file and meets the cause.
+        }
+    }
 
     private void compactAtBuildStart() throws Exception {
         // Pages written before COMPRESS: only a full compaction bounds them.

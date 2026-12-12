@@ -37,7 +37,6 @@ import java.util.zip.Adler32;
 import java.util.zip.CRC32;
 import java.util.zip.Checksum;
 
-import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.util.FileUtil;
 
@@ -62,6 +61,9 @@ public class Hasher {
     /** Flag to indicate that semantic hashing is on */
     protected final boolean mIsSemanticHashing;
 
+    /** The tracked extensions (dependencies.nio) prefixing every checksum */
+    private final String mTrackedExtensions;
+
     private int mComputedChecksums;
 
     private long mChecksumNanos;
@@ -69,10 +71,11 @@ public class Hasher {
     /**
      * Constructor.
      */
-    public Hasher(Algorithm algorithm, boolean isSemanticHashing) {
+    public Hasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions) {
         this.path2Hash = new HashMap<String, String>();
         this.mCRC32 = algorithm.equals(Algorithm.CRC32) ? new CRC32() : null;
         this.mIsSemanticHashing = isSemanticHashing;
+        this.mTrackedExtensions = trackedExtensions;
 
         MessageDigest md = null;
         if (mCRC32 == null) {
@@ -247,7 +250,7 @@ public class Hasher {
             hash = Long.toString(cksum.getValue());
         }
         // Dependencies recorded with other extensions become stale.
-        hash = Config.DEPENDENCIES_NIO_V + hash;
+        hash = mTrackedExtensions + hash;
         path2Hash.put(externalForm, hash);
         return hash;
     }
@@ -298,7 +301,7 @@ public class Hasher {
     // MAIN
 
     public static void main(String[] args) {
-        Hasher hashUtil = new Hasher(Algorithm.CRC32, true);
+        Hasher hashUtil = new Hasher(Algorithm.CRC32, true, "");
         String systemEnvHash = hashUtil.hashSystemEnv();
         System.out.println(systemEnvHash);
     }
