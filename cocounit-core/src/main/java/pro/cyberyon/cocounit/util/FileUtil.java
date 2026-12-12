@@ -30,7 +30,6 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.RandomAccessFile;
 import java.io.Reader;
-import java.io.Writer;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLConnection;
@@ -122,16 +121,6 @@ public class FileUtil {
         }
     }
 
-    public static void closeAndIgnoreExceptions(Writer writer) {
-        try {
-            if (writer != null) {
-                writer.close();
-            }
-        } catch (IOException ex) {
-            // Nothing.
-        }
-    }
-    
     /**
      * Closes input stream and ignores any exception that happened while closing
      * the stream. This method should only be used in finally blocks when
