@@ -21,12 +21,14 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.lang.reflect.Method;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -41,14 +43,18 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -60,6 +66,20 @@ public class StorerIT {
 
     @TempDir
     File folder;
+
+    private final PrintStream err = System.err;
+    private final ByteArrayOutputStream warnings = new ByteArrayOutputStream();
+
+    @BeforeEach
+    public void captureWarnings() {
+        System.setErr(new PrintStream(warnings, true));
+    }
+
+    @AfterEach
+    public void printWarnings() {
+        System.setErr(err);
+        err.print(warnings);
+    }
 
     @Test
     public void sharedDependenciesTakeLessSpaceThanFlatFiles() throws Exception {
@@ -221,20 +241,12 @@ public class StorerIT {
     @Test
     public void aReadOfAFileAnotherJvmServesSeesItsSaves() throws Exception {
         File rootDir = Config.createRootDir(folder);
-        PrintStream err = System.err;
-        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
         List<String> testClasses;
         try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE");
                 Statement statement = server.createStatement()) {
-            statement.execute(new String(FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql")),
-                    StandardCharsets.UTF_8));
+            createTables(statement);
             statement.execute("INSERT INTO Test(className, methodName) VALUES ('p.ServedTest', '')");
-            System.setErr(new PrintStream(warnings, true));
-            try {
-                testClasses = new Storer(rootDir).loadTestClasses();
-            } finally {
-                System.setErr(err);
-            }
+            testClasses = new Storer(rootDir).loadTestClasses();
         }
 
         Assertions.assertEquals(Arrays.asList("p.ServedTest"), testClasses);
@@ -297,8 +309,7 @@ public class StorerIT {
         // Close-time compaction packs the chunks in place, still uncompressed.
         try (Connection older = openAsAnotherJvm(";MAX_COMPACT_TIME=60000;NON_KEYWORDS=VALUE");
                 Statement statement = older.createStatement()) {
-            statement.execute(new String(FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql")),
-                    StandardCharsets.UTF_8));
+            createTables(statement);
             // Packed by the close up to about 2000 rows only.
             statement.execute("INSERT INTO Test(className, methodName) SELECT 'p.' || REPEAT('Name', 20)"
                     + " || RAWTOHEX(HASH('SHA-256', CAST(X AS VARCHAR))), '' FROM SYSTEM_RANGE(1, 2000)");
@@ -415,9 +426,6 @@ public class StorerIT {
         CountDownLatch reached = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Set<RegData> dependencies = blockingDependencies(reached, release);
-        PrintStream err = System.err;
-        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(warnings, true));
         Thread saver = new Thread(() -> storer.save("p.ATest", "", dependencies));
         try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE")) {
             saver.start();
@@ -426,7 +434,6 @@ public class StorerIT {
         } finally {
             release.countDown();
             saver.join();
-            System.setErr(err);
         }
 
         Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
@@ -437,9 +444,6 @@ public class StorerIT {
     public void aSaveWaitsForAJvmStillOpeningTheFile() throws Exception {
         Storer storer = new Storer(Config.createRootDir(folder));
         Set<RegData> dependencies = createDependencies(10);
-        PrintStream err = System.err;
-        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(warnings, true));
         Thread saver = new Thread(() -> storer.save("p.ATest", "", dependencies));
         // Lock-file timing exception: see docs/testing.md.
         try (Connection opening = openAsAnotherJvm(";FILE_LOCK=FILE")) {
@@ -449,7 +453,6 @@ public class StorerIT {
             Thread.sleep(3000);
         } finally {
             saver.join();
-            System.setErr(err);
         }
 
         Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
@@ -534,9 +537,6 @@ public class StorerIT {
         File b = new File(folder, "b");
         Assertions.assertTrue(new File(a, "cocounit.mv.db").mkdirs() && new File(b, "cocounit.mv.db").mkdirs());
         List<Storer> storers = new ArrayList<Storer>();
-        PrintStream err = System.err;
-        ByteArrayOutputStream warnings = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(warnings, true));
         String beforeRelease;
         try {
             for (File module : Arrays.asList(a, a, b)) {
@@ -549,7 +549,6 @@ public class StorerIT {
             nextBuild.turnOffIfUnusable();
             storers.add(nextBuild);
         } finally {
-            System.setErr(err);
             Storer.release();
         }
 
@@ -560,6 +559,92 @@ public class StorerIT {
         for (Storer storer : storers) {
             Assertions.assertTrue(storer.isOff());
         }
+    }
+
+    @Test
+    public void onlyADatabaseWithAnUnreadablePageIsDeleted() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        File database = new File(folder, "cocounit.mv.db");
+        try (Connection filling = openAsAnotherJvm(";NON_KEYWORDS=VALUE")) {
+            Statement statement = filling.createStatement();
+            createTables(statement);
+            for (String insert : Arrays.asList("Segment(parentId, name, kind) SELECT X, X, 'DIRECTORY'",
+                    "File(segmentId, name, kind) SELECT X, X, 'CLASS'", "Checksum(fileId, value) SELECT X, X",
+                    "Test(className, methodName) SELECT 'p.Test' || X, ''",
+                    "Dependency(testId, checksumId) SELECT X, X")) {
+                statement.execute("INSERT INTO " + insert + " FROM SYSTEM_RANGE(1, 1000)");
+            }
+            statement.execute("SHUTDOWN COMPACT");
+        }
+        byte[] healthy = Files.readAllBytes(database.toPath());
+        Map<String, Integer> pages = new TreeMap<String, Integer>();
+        try (Connection reading = openAsAnotherJvm(";ACCESS_MODE_DATA=r;NON_KEYWORDS=VALUE")) {
+            Object store = call(call(call(call(reading, "getSession"), "getDatabase"), "getStore"), "getMvStore");
+            Method getPageOffset = Class.forName("org.h2.mvstore.DataUtils", true, reading.getClass().getClassLoader())
+                    .getMethod("getPageOffset", long.class);
+            for (Map.Entry<?, ?> tree : ((Map<?, ?>) call(store, "getMetaMap")).entrySet()) {
+                String name = (String) tree.getKey();
+                if (name.startsWith("name.table.") || name.startsWith("name.index.")) {
+                    Object map = call(store, "getMap", Integer.parseInt((String) tree.getValue(), 16));
+                    Object position = call(call(map, "getRootPage"), "getChildPagePos", 0);
+                    // A compacted file has one chunk, after two header blocks.
+                    pages.put(name, 8192 + (Integer) getPageOffset.invoke(null, position));
+                }
+            }
+        }
+        // Five tables, their unique indexes and H2's own catalog.
+        Assertions.assertEquals(11, pages.size(), pages.toString());
+
+        List<String> kept = new ArrayList<String>();
+        try {
+            Assertions.assertEquals(1000, new Storer(rootDir).loadTestClasses().size());
+            try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE")) {
+                Assertions.assertEquals(1000, new Storer(rootDir).loadTestClasses().size());
+            }
+            Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+            try (Connection holder = openAsAnotherJvm(";NON_KEYWORDS=VALUE")) {
+                new Storer(rootDir).loadTestClasses();
+            }
+            Assertions.assertTrue(warnings.toString().contains("WARNING: Cocounit cannot use"), warnings.toString());
+            Assertions.assertFalse(warnings.toString().contains("damaged"), warnings.toString());
+            Assertions.assertTrue(database.exists(), warnings.toString());
+
+            for (Map.Entry<String, Integer> page : pages.entrySet()) {
+                // A kept file may stay locked: one directory per tree.
+                File damaged = new File(folder, page.getKey() + "/cocounit.mv.db");
+                int from = page.getValue();
+                byte[] bytes = healthy.clone();
+                // A page starts with its length.
+                Arrays.fill(bytes, from, from + ByteBuffer.wrap(healthy).getInt(from), (byte) 0);
+                Files.createDirectory(damaged.getParentFile().toPath());
+                Files.write(damaged.toPath(), bytes);
+                warnings.reset();
+                new Storer(Config.createRootDir(damaged.getParentFile())).loadTestClasses();
+                if (damaged.exists() || !warnings.toString().contains("it deletes it")) {
+                    kept.add(page.getKey());
+                }
+            }
+        } finally {
+            Storer.release();
+        }
+        Assertions.assertEquals(new ArrayList<String>(), kept);
+    }
+
+    /** Calls an H2 method; the test class path lacks H2. */
+    private static Object call(Object target, String name, Object... arguments) throws Exception {
+        for (Method method : target.getClass().getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == arguments.length) {
+                // H2's page classes are private.
+                method.setAccessible(true);
+                return method.invoke(target, arguments);
+            }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    private static void createTables(Statement statement) throws Exception {
+        statement.execute(new String(FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql")),
+                StandardCharsets.UTF_8));
     }
 
     /** Opens the database as another JVM, through another class loader. */
