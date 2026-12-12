@@ -31,6 +31,12 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
 
+      # Invoker's local repository sits outside setup-java's cache.
+      - uses: actions/cache@v6
+        with:
+          path: cocounit-maven-plugin/target/local-repo
+          key: scenario-repo-${{ runner.os }}-java${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
+
       # Integration tests run Maven builds that use Cocounit, so the
       # options below (see README) are needed by every JVM.
       - name: Build and run integration tests
@@ -43,6 +49,9 @@ jobs:
             *) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ;;
           esac
           ./mvnw -B -V -ntp install
+
+      - name: List the artifacts the scenarios downloaded from Central
+        run: find cocounit-maven-plugin/target/local-repo -name _remote.repositories -newer pom.xml -exec grep -q '>central=' {} \; -print
 
       - name: Report failed tests
         if: failure()
