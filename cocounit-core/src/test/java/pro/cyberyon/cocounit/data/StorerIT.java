@@ -156,7 +156,6 @@ public class StorerIT {
 
     @Test
     public void aHeldFileKeepsEverySaveAndEndsCompactAfterEachRelease() throws Exception {
-        // Not folder itself: sizeOverCompacted copies onto folder/cocounit.
         File heldDir = new File(folder, "held");
         File rootDir = Config.createRootDir(heldDir);
         File database = new File(heldDir, "cocounit.mv.db");
@@ -182,6 +181,29 @@ public class StorerIT {
         for (int i = 0; i < 40; i++) {
             Assertions.assertEquals(100, storer.load("p.Test" + i, "").size(), "p.Test" + i);
         }
+    }
+
+    @Test
+    public void aReleaseCompactsASaveH2HasNotWrittenYet() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        storer.save("p.ATest", "", createDependencies(1000));
+        try {
+            storer.hold();
+            try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE");
+                    Statement statement = server.createStatement()) {
+                // Puts H2's background write off past the test.
+                statement.execute("SET WRITE_DELAY 3600000");
+            }
+            storer.save("p.ATest", "", createDependencies(999));
+        } finally {
+            Storer.release();
+        }
+
+        Assertions.assertEquals(999, storer.load("p.ATest", "").size());
+        File released = new File(folder, "released.mv.db");
+        Files.move(new File(folder, "cocounit.mv.db").toPath(), released.toPath());
+        double ratio = sizeOverCompacted(released);
+        Assertions.assertTrue(ratio <= 1.5, String.valueOf(ratio));
     }
 
     @Test
@@ -496,7 +518,7 @@ public class StorerIT {
         };
     }
 
-    /** The file's size over that of a compacted copy. */
+    /** The file's size over that of a compacted copy. The copy overwrites {@code folder/cocounit.mv.db}. */
     private double sizeOverCompacted(File database) throws Exception {
         File copy = new File(folder, "cocounit.mv.db");
         Files.copy(database.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
