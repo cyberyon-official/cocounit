@@ -36,8 +36,11 @@ compacts the file once more than 2% of it is dead, before it holds the
 file and when it releases a file a session changed, so a build that
 saves ends with a compact file: pages written uncompressed shrink only
 then. Either needs no other session to hold the file; a session that
-opens meanwhile waits. Before the selection, Cocounit reads every table
-and index once.
+opens meanwhile waits. A JVM killed during a compaction leaves
+`cocounit.mv.db.tempFile`: before any other open, the next selection or
+hold compacts the file again from a read-only open, because H2 damages
+a killed file that its first writing session compacts. Before the
+selection, Cocounit reads every table and index once.
 
 The selection opens the file read-only, which leaves it unchanged; while
 another JVM holds the file, it reads through that JVM instead. After its
