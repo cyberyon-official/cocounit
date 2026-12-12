@@ -153,7 +153,7 @@ public class AffectedChecker {
     private static List<String> findNonAffectedClasses(File rootDir, Properties options, Set<String> allClasses,
             Set<String> affectedClasses, Consumer<String> debugLog) {
         Storer storer = new Storer(rootDir);
-        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(options, rootDir), storer);
+        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(options), storer);
 
         // A read-write fallback writes a chunk: one read for all classes.
         List<String> testClasses = storer.loadTestClasses();

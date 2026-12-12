@@ -18,15 +18,12 @@ package pro.cyberyon.cocounit.data;
 
 import java.io.File;
 import java.nio.file.Files;
-import java.util.Collections;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
-import pro.cyberyon.cocounit.hash.FileCachingHasher;
-import pro.cyberyon.cocounit.hash.Hasher;
 
 /**
  * The debug line of a selection counts only the checksums it computed.
@@ -51,17 +48,12 @@ public class ChecksumCostIT {
         String[] dependencies = dependencies("a.txt", "b.txt");
         Storer storer = new Storer(Config.createRootDir(folder));
         new DependencyAnalyzer(Config.createHasher(), storer).saveTestDependencies("p.ATest", "", dependencies);
-        // Under target/: the hasher's shutdown hook rewrites the file after @TempDir is gone.
-        File cacheFile = new File("target/checksum-cost/hasher-cache.txt");
-        FileCachingHasher.storeCache(
-                Collections.singletonMap(dependencies[0], Config.createHasher().hashURL(dependencies[0])), cacheFile);
-        DependencyAnalyzer analyzer = new DependencyAnalyzer(
-                new FileCachingHasher(Hasher.Algorithm.CRC32, true, "", cacheFile), storer);
+        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(), storer);
 
         Assertions.assertFalse(analyzer.isTestAffected("p.ATest", ""));
         Assertions.assertFalse(analyzer.isTestAffected("p.ATest", ""));
 
-        assertStartsWith("checksums computed: 1 ", analyzer.describeChecksums());
+        assertStartsWith("checksums computed: 2 ", analyzer.describeChecksums());
     }
 
     private String[] dependencies(String... names) throws Exception {

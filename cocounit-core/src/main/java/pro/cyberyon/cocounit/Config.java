@@ -29,7 +29,6 @@ import java.util.regex.Pattern;
 
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.data.Storer;
-import pro.cyberyon.cocounit.hash.FileCachingHasher;
 import pro.cyberyon.cocounit.hash.Hasher;
 import pro.cyberyon.cocounit.log.Log;
 
@@ -150,10 +149,6 @@ public final class Config {
     @Opt(desc = "X: Enable/disable saving instrumented code. (We use files named by hash value of the original content.)")
     public static boolean X_SAVE_INSTRUMENTED_CODE_V = false;
     protected static final String X_SAVE_INSTRUMENTED_CODE_N = "x.save.instrumented.code";
-
-    @Opt(desc = "X: Enable/disable storing hasher cache to file.")
-    public static boolean X_SAVE_HASHER_CACHE_V = false;
-    protected static final String X_SAVE_HASHER_CACHE_N = "x.save.hasher.cache";
 
     // DEBUG
 
@@ -282,7 +277,6 @@ public final class Config {
         // Options that decide checksums never carry over between Maven modules.
         HASH_ALGORITHM_V = Hasher.Algorithm.fromString(props.getProperty(HASH_ALGORITHM_N));
         HASH_WITHOUT_DEBUGINFO_V = getBoolean(props, HASH_WITHOUT_DEBUGINFO_N, true);
-        X_SAVE_HASHER_CACHE_V = getBoolean(props, X_SAVE_HASHER_CACHE_N, false);
         DEPENDENCIES_NIO_V = getString(props, DEPENDENCIES_NIO_N, "");
         DEPENDENCIES_INCLUDE_WELLKNOWN_V = getBoolean(props, DEPENDENCIES_INCLUDE_WELLKNOWN_N, DEPENDENCIES_INCLUDE_WELLKNOWN_V);
         X_ENABLED_V = getBoolean(props, X_ENABLED_N, X_ENABLED_V);
@@ -470,21 +464,13 @@ public final class Config {
     }
 
     public static Hasher createHasher() {
-        return createHasher(HASH_ALGORITHM_V, HASH_WITHOUT_DEBUGINFO_V, X_SAVE_HASHER_CACHE_V, DEPENDENCIES_NIO_V,
-                new File(ROOT_DIR_V));
+        return new Hasher(HASH_ALGORITHM_V, HASH_WITHOUT_DEBUGINFO_V, DEPENDENCIES_NIO_V);
     }
 
     /** The hasher of a Maven-side goal, read from its module's options (ADR 0004). */
-    public static Hasher createHasher(Properties options, File rootDir) {
-        return createHasher(Hasher.Algorithm.fromString(options.getProperty(HASH_ALGORITHM_N)),
-                getBoolean(options, HASH_WITHOUT_DEBUGINFO_N, true), getBoolean(options, X_SAVE_HASHER_CACHE_N, false),
-                getString(options, DEPENDENCIES_NIO_N, ""), rootDir);
-    }
-
-    private static Hasher createHasher(Hasher.Algorithm algorithm, boolean isSemanticHashing, boolean isCacheSaved,
-            String trackedExtensions, File rootDir) {
-        return isCacheSaved ? new FileCachingHasher(algorithm, isSemanticHashing, trackedExtensions,
-                new File(rootDir, "hasher-cache.txt")) : new Hasher(algorithm, isSemanticHashing, trackedExtensions);
+    public static Hasher createHasher(Properties options) {
+        return new Hasher(Hasher.Algorithm.fromString(options.getProperty(HASH_ALGORITHM_N)),
+                getBoolean(options, HASH_WITHOUT_DEBUGINFO_N, true), getString(options, DEPENDENCIES_NIO_N, ""));
     }
 
     public static DependencyAnalyzer createDepenencyAnalyzer(Storer storer) {

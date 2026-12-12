@@ -50,7 +50,7 @@ public class Hasher {
     protected static final String ERR_HASH = "-1";
     
     /** Cache: file->hash */
-    protected final Map<String, String> path2Hash;
+    private final Map<String, String> path2Hash;
 
     /** Instance of CRC32; not null if used */
     private final CRC32 mCRC32;
