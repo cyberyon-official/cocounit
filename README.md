@@ -2,6 +2,12 @@
   <img src="cocounit.jpg" alt="Cocounit — Select. Optimize. Build." width="320">
 </p>
 
+<p align="center">
+  <a href="https://cocounit.dev">Website</a> ·
+  <a href="https://cocounit.dev/get-started">Get started</a> ·
+  <a href="https://cocounit.dev/benchmarks">Benchmarks</a>
+</p>
+
 Cocounit
 ========
 
