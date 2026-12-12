@@ -21,7 +21,25 @@ def middle = {
     [chunk + DataUtils.getPageOffset(position), DataUtils.getPageMaxLength(position)]
 }
 def everyPage = { [chunk, (int) (database.length() - chunk)] }
-[middle, everyPage].each { damage ->
+def testIndexPage = {
+    connect(database, '').withCloseable { connection ->
+        def statement = connection.createStatement()
+        // The sample's two test classes fit the root page.
+        statement.execute("INSERT INTO Test(className, methodName) SELECT 'p.Deleted' || X || 'Test', ''" +
+                ' FROM SYSTEM_RANGE(1, 200)')
+        statement.execute('SHUTDOWN COMPACT')
+    }
+    def from = connect(database, ';ACCESS_MODE_DATA=r').withCloseable { connection ->
+        def session = connection.session
+        def index = session.database.mainSchema.findTableOrView(session, 'TEST').indexes
+                .find { it.columns*.name == ['CLASSNAME', 'METHODNAME'] }
+        // An MVMap is a Map: `.rootPage` would read a key.
+        chunk + DataUtils.getPageOffset(index.getMVMap().getRootPage().getChildPagePos(0))
+    }
+    // getPageMaxLength could also zero another tree's page.
+    [from, new RandomAccessFile(database, 'r').withCloseable { it.seek(from); it.readInt() }]
+}
+[middle, everyPage, testIndexPage].each { damage ->
     def (from, length) = damage()
     assert from + length <= database.length()
     new RandomAccessFile(database, 'rw').withCloseable { file ->

@@ -41,9 +41,7 @@ def forceallSaved = fingerprint(forceallDatabase)
 
 // MAX_COMPACT_TIME=0: a close would compact the dead chunks away.
 def makeDead = {
-    def url = 'jdbc:h2:file:' + database.path.replaceFirst(/\.mv\.db$/, '') +
-            ';IFEXISTS=TRUE;MAX_COMPACT_TIME=0;NON_KEYWORDS=VALUE'
-    new org.h2.Driver().connect(url, new Properties()).withCloseable { connection ->
+    connect(database, ';MAX_COMPACT_TIME=0;NON_KEYWORDS=VALUE').withCloseable { connection ->
         def statement = connection.createStatement()
         int fillRate = 100
         for (int id = 1; fillRate >= 98 && id <= 1000; id++) {
