@@ -78,9 +78,17 @@ public final class Storer {
     /** H2 refuses it while another JVM holds the file. */
     private static final String READ_ONLY_SETTINGS = ";ACCESS_MODE_DATA=r;TRACE_LEVEL_FILE=0;NON_KEYWORDS=VALUE";
 
-    /** Concurrent writes, lock takeover, lost serving JVM, compaction. */
-    private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 8000, 90020,
-            90067, 90098, 90121, 90135);
+    private static final int LOCKED = 90020;
+
+    /** H2 cannot initialize a file without data read-only. */
+    private static final int READ_ONLY_WITHOUT_DATA = 90097;
+
+    /**
+     * Concurrent writes, lock takeover, lost serving JVM, compaction.
+     * Also a file without data that a failed open left locked.
+     */
+    private static final List<Integer> RETRIED_ERROR_CODES = Arrays.asList(23505, 40001, 50200, 90131, 8000, LOCKED,
+            90067, READ_ONLY_WITHOUT_DATA, 90098, 90121, 90135);
 
     private static final long RETRY_PAUSE_MS = 50;
 
@@ -88,7 +96,7 @@ public final class Storer {
     private static final int MAX_ARRAY_LENGTH = 65536;
 
     /** Open without AUTO_SERVER, locked, lost serving JVM, or compacting. */
-    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(8000, 90020, 50200, 90067, 90098, 90121,
+    private static final List<Integer> BUSY_ERROR_CODES = Arrays.asList(8000, LOCKED, 50200, 90067, 90098, 90121,
             90135);
 
     /** Path of cocounit-core in a Maven repository */
@@ -567,6 +575,10 @@ public final class Storer {
             }
             return null;
         } catch (Exception | LinkageError ex) {
+            if (ex instanceof SQLException && ((SQLException) ex).getErrorCode() == READ_ONLY_WITHOUT_DATA) {
+                // H2's message blames a read-only file.
+                return new SQLException("the file holds no readable data", ex);
+            }
             if (ex instanceof SQLException && !BUSY_ERROR_CODES.contains(((SQLException) ex).getErrorCode())) {
                 return (SQLException) ex;
             }
@@ -683,7 +695,12 @@ public final class Storer {
                 return connect(READ_ONLY_SETTINGS);
             } catch (SQLException ex) {
                 // Another JVM holds the file: read through it.
-                return connect(URL_SETTINGS);
+                try {
+                    return connect(URL_SETTINGS);
+                } catch (SQLException second) {
+                    // H2's failed open can leave the file locked.
+                    throw second.getErrorCode() == LOCKED && ex.getErrorCode() != LOCKED ? ex : second;
+                }
             }
         }
         return connect(URL_SETTINGS);
