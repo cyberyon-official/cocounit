@@ -70,10 +70,15 @@ for (mode in [[], ['hold']]) {
         writer.waitFor()
     }
     assert tempFile.exists(): mode
+    // H2 damages a killed file compacted in its recovering session.
+    def killedCopy = new File(basedir, 'killed.mv.db')
+    java.nio.file.Files.copy(database.toPath(), killedCopy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    assert query(killedCopy, dependencyCount) == ['30000']: mode
     // The kill cut a compaction: the file is still sparse.
-    def killedRatio = sizeOverCompacted(database)
+    // The raw file: closing the queried copy compacts it by the clock.
+    sizeOverCompacted(killedCopy)
+    def killedRatio = database.length() / new File(basedir, 'copy.mv.db').length()
     assert killedRatio > 1.25: mode
-    assert query(new File(basedir, 'copy.mv.db'), dependencyCount) == ['30000']: mode
 
     def output = step(project, 0, 0, 'clean', 'test')
 
