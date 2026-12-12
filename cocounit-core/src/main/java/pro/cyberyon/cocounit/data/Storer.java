@@ -347,6 +347,8 @@ public final class Storer {
                         try (Connection held = connection) {
                             isUnchanged = keptAt != null && keptAt.equals(selectOpened(held));
                             if (!isUnchanged) {
+                                // H2's fill rate ignores commits not yet written.
+                                held.createStatement().execute("CHECKPOINT SYNC");
                                 // No test JVM runs: the build-start bound.
                                 compactIfSparse(held, 98);
                             }
