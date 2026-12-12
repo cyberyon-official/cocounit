@@ -110,11 +110,12 @@ public final class Storer {
             + " JOIN Dependency ON Dependency.testId = Test.id JOIN Checksum ON Checksum.id = Dependency.checksumId"
             + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId WHERE ";
 
-    /** A scan per table, then a read per index. */
+    /** A scan per table, then a read per index. Another column makes H2 skip the index. */
     private static final String SELECT_FULL_READS = "SELECT 'SELECT * FROM \"' || TABLE_NAME || '\" USE INDEX ()'"
             + " FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' UNION ALL"
-            + " SELECT 'SELECT * FROM \"' || TABLE_NAME || '\" USE INDEX (\"' || INDEX_NAME || '\")'"
-            + " FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = 'PUBLIC'";
+            + " SELECT 'SELECT ' || LISTAGG('\"' || COLUMN_NAME || '\"') || ' FROM \"' || TABLE_NAME"
+            + " || '\" USE INDEX (\"' || INDEX_NAME || '\")' FROM INFORMATION_SCHEMA.INDEX_COLUMNS"
+            + " WHERE TABLE_SCHEMA = 'PUBLIC' GROUP BY TABLE_NAME, INDEX_NAME";
 
     /** Only this session, and chunks filled below the bound. */
     private static final String SELECT_IS_SPARSE = "SELECT COUNT(*) = 1 AND (SELECT CAST(SETTING_VALUE AS INT)"

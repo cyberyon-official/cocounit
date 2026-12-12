@@ -47,10 +47,14 @@ step = { File project, int exitStatus, Integer tests, String... arguments ->
 }
 
 // `database` is a cocounit.mv.db file.
+connect = { File database, String settings ->
+    def url = 'jdbc:h2:file:' + database.path.replaceFirst(/\.mv\.db$/, '') + ';IFEXISTS=TRUE' + settings
+    new org.h2.Driver().connect(url, new Properties())
+}
+
 query = { File database, String sql ->
     def values = []
-    def url = 'jdbc:h2:file:' + database.path.replaceFirst(/\.mv\.db$/, '') + ';IFEXISTS=TRUE;NON_KEYWORDS=VALUE'
-    new org.h2.Driver().connect(url, new Properties()).withCloseable { connection ->
+    connect(database, ';NON_KEYWORDS=VALUE').withCloseable { connection ->
         connection.createStatement().executeQuery(sql).withCloseable { result ->
             while (result.next()) {
                 values << result.getString(1)
@@ -64,8 +68,7 @@ query = { File database, String sql ->
 sizeOverCompacted = { File database ->
     def copy = new File(basedir, 'copy.mv.db')
     Files.copy(database.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-    def url = 'jdbc:h2:file:' + copy.path.replaceFirst(/\.mv\.db$/, '') + ';IFEXISTS=TRUE'
-    new org.h2.Driver().connect(url, new Properties()).withCloseable { connection ->
+    connect(copy, '').withCloseable { connection ->
         connection.createStatement().execute('SHUTDOWN COMPACT')
     }
     database.length() / copy.length()
