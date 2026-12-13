@@ -48,7 +48,7 @@ def tool_row(group, artifact, version, seen_goal, bound_goals=(), configuration=
 
 TOOLS = {
     NONE: ("", ["test"], None, None, None),
-    "Cocounit": tool_row("pro.cyberyon.cocounit", "cocounit-maven-plugin", "2.1.0", "select", ["select"]),
+    "Cocounit": tool_row("pro.cyberyon.cocounit", "cocounit-maven-plugin", "2.1.1", "select", ["select"]),
     "Ekstazi": tool_row("org.ekstazi", "ekstazi-maven-plugin", "5.3.0", "select", ["select"]),
     # Without FINE, STARTS logs no selection time.
     "STARTS": tool_row("edu.illinois", "starts-maven-plugin", "1.4", "run",

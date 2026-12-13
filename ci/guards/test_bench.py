@@ -654,7 +654,7 @@ class Replays(unittest.TestCase):
                          for seconds in (40.0, 41.0, 42.0)],
             "Cocounit": [bench.Build(verdict.SELECTED, 10.0, None, skipped, frozenset(), root),
                          bench.Build(verdict.FAILED, 99.0, None, frozenset(), frozenset(), frozenset(),
-                                     "cocounit:2.1.0:select"),
+                                     "cocounit:2.1.1:select"),
                          bench.Build(verdict.SELECTED, 30.0, None, skipped, frozenset(), root)],
             "Ekstazi": [bench.Build(verdict.SELECTED, 5.0, None, skipped, frozenset(), root)] * 3,
             "STARTS": [bench.Build(verdict.SELECTED, 6.0, selection, skipped, frozenset(), root)
@@ -674,7 +674,7 @@ class Replays(unittest.TestCase):
         with open(reverse / "results.csv", encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream))
         self.assertEqual([(row["build seconds"], row["outcome"]) for row in rows if row["tool"] == "Cocounit"],
-                         [("10.0", "selected"), ("99.0", "build failed (cocounit:2.1.0:select)"),
+                         [("10.0", "selected"), ("99.0", "build failed (cocounit:2.1.1:select)"),
                           ("30.0", "selected")])
         with open(forward / "results.csv", encoding="utf-8", newline="") as stream:
             self.assertEqual({row["change"] for row in csv.DictReader(stream)}, {"fix | pipe"})
@@ -685,7 +685,7 @@ class Replays(unittest.TestCase):
 
         median = row_of(texts["reverse"], "| fix one | Cocounit | ")
         self.assertEqual(median[3:6], ["20.0", "10.0", "30.0"])
-        self.assertIn("build failed (cocounit:2.1.0:select) (1 of 3)", median[2])
+        self.assertIn("build failed (cocounit:2.1.1:select) (1 of 3)", median[2])
         self.assertEqual(row_of(texts["reverse"], "| STARTS | ")[4:],
                          ["none run without selection", "45.5", "+5.5"])
         self.assertEqual(row_of(texts["reverse"], "| fix one | STARTS | ")[6], "2.500")
