@@ -1,0 +1,625 @@
+"""The bench that compares test selection tools, run with a fake Maven."""
+import csv
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bench"))
+import bench  # noqa: E402
+from _repo import assert_listed_exactly, counted_sites  # noqa: E402
+
+POM = "<project><artifactId>tiny</artifactId></project>"
+
+
+def main_file(name):
+    return f"src/main/java/x/{name}.java"
+
+
+def test_file(name):
+    return f"src/test/java/x/{name}Test.java"
+
+
+def git(directory, *arguments):
+    return subprocess.run(["git", "-C", str(directory), "-c", "user.name=test", "-c", "user.email=test@localhost",
+                           "-c", "core.autocrlf=false", *arguments],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+class FakeMaven:
+    """Stands for `bench.run`: "builds" a project of one-line sources.
+
+    Test class `ATest` runs `A`: it fails when `A` holds "bug", and the build
+    fails when a source holds "syntax error". A tool keeps the sources it saw in
+    `state.json`, and later runs only the test classes whose sources changed.
+    """
+
+    def __init__(self):
+        self.builds = []  # (log name, files before, files after, dates of the sources before)
+        self.running = False
+
+    def __call__(self, command, directory, log, environment):
+        assert not self.running, "two builds overlap"
+        self.running = True
+        directory, log = Path(directory), Path(log)
+        assert " " not in directory.name, "a space in the folder of one tool alone"
+        before, dates = self.files(directory), self.dates(directory)
+        if "Probe" in command:
+            code, text = 0, self.probe(directory, traced="-" not in command)
+        else:
+            code, text = self.build(directory, command)
+        log.write_text(text, encoding="utf-8")
+        if "Probe" not in command:
+            self.builds.append((log.stem, before, self.files(directory), dates))
+        self.running = False
+        return code, 10.0
+
+    def files(self, directory):
+        """Every file but the reports and what git or the bench puts in place."""
+        return {path.relative_to(directory).as_posix(): path.read_text(encoding="utf-8")
+                for path in directory.rglob("*") if path.is_file() and path.name != "pom.xml"
+                and not {".git", "surefire-reports"} & set(path.parts)}
+
+    def dates(self, directory):
+        return {path.name: path.stat().st_mtime_ns for path in directory.glob("src/**/*.java")}
+
+    def sources(self, directory):
+        return {path.stem: path.read_text(encoding="utf-8") for path in sorted(directory.glob("src/**/*.java"))}
+
+    def build(self, directory, command):
+        sources, log = self.sources(directory), []
+        if any("syntax error" in text for text in sources.values()):
+            return 1, "[ERROR] Failed to execute goal org.example:compiler:1:compile (default) on project tiny: no"
+        selected = [name for name in sources if name.endswith("Test")]
+        pom = (directory / "pom.xml").read_text(encoding="utf-8")
+        for _, _, goal, artifact, _ in list(bench.TOOLS.values())[1:]:
+            if artifact in pom:
+                log.append(f"[INFO] --- {goal} (bench) @ tiny ---")
+                selected = self.select(directory, sources, selected)
+        if "-DforkCount=1" in command:
+            (directory.parent / "trace.exec").write_bytes(b"")
+        for number, name in enumerate(selected):
+            failures = int("bug" in sources[name[:-len("Test")]])
+            report = directory / "target" / "surefire-reports" / f"TEST-x.{name}.xml"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(f'<testsuite name="x.{name}" tests="1" errors="0" failures="{failures}"/>')
+            os.utime(report, (1000 + number, 1000 + number))
+        return 0, "\n".join(log)
+
+    def select(self, directory, sources, test_classes):
+        state, first_run = directory / "state.json", directory / "first-run-only"
+        if state.exists():
+            seen = json.loads(state.read_text(encoding="utf-8"))
+            test_classes = [name for name in test_classes
+                            if any(seen.get(source) != sources[source] for source in (name, name[:-len("Test")]))]
+            first_run.unlink(missing_ok=True)
+            (directory / "later-run").write_text("", encoding="utf-8")
+        else:
+            first_run.write_text("", encoding="utf-8")
+        state.write_text(json.dumps(sources), encoding="utf-8")
+        return test_classes
+
+    def probe(self, directory, traced):
+        lines, sources = ["session\t0"] if traced else [], self.sources(directory)  # Maven's own session
+        for name, text in sources.items():
+            file = f"target/{'test-' if name.endswith('Test') else ''}classes/x/{name}.class"
+            lines += [f"class\t{file}\t{hashlib.sha256(text.encode()).hexdigest()}", f"code\t{file}\t{name}.java\t1"]
+        for number, name in enumerate([name for name in sources if name.endswith("Test")] if traced else []):
+            lines += [f"session\t{(1000 + number) * 1000}", f"ran\ttarget/test-classes/x/{name}.class\t{name}.java\t1",
+                      f"ran\ttarget/classes/x/{name[:-4]}.class\t{name[:-4]}.java\t1"]
+        return "\n".join(lines)
+
+
+class Replays(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name).resolve()
+        self.source = self.folder / "project"
+        self.source.mkdir()
+        git(self.source, "init", "-q", "-b", "main")
+        self.maven = FakeMaven()
+
+    def commit(self, subject, **sources):
+        """Commits the given sources, named without folder, with the POM; returns the commit."""
+        for name, text in {**sources, "pom": POM}.items():
+            path = self.source / ("pom.xml" if name == "pom" else
+                                  test_file(name[:-len("Test")]) if name.endswith("Test") else main_file(name))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        git(self.source, "add", "-A")
+        git(self.source, "commit", "-q", "-m", subject)
+        return git(self.source, "rev-parse", "HEAD")
+
+    def replay(self, reference, changes):
+        """Replays with the fake Maven; returns the rows of results.csv."""
+        results, probe = self.folder / "results", self.folder / "results" / "probe"
+        (probe / "target" / "dependency").mkdir(parents=True)
+        (probe / "target" / "dependency" / "org.jacoco.agent-1-runtime.jar").write_bytes(b"")
+        with mock.patch.object(bench, "run", self.maven), mock.patch.object(bench, "ROUNDS", 2), \
+                mock.patch("builtins.print"):
+            bench.replay(results, self.source, reference, changes, None, probe, [], {"JAVA_HOME": "jdk"},
+                         [("Head commit", changes[-1][1])])
+        with open(results / "results.csv", encoding="utf-8", newline="") as rows:
+            return list(csv.DictReader(rows))
+
+    def run_main(self, *arguments):
+        """Runs `bench.main` without git, Maven or Java; returns what it hands to `replay`."""
+        versions = ("Apache Maven 3.9.16 (abc)\nMaven home: /home/me/.m2/maven\n"
+                    "Java version: 1.8.0_382, vendor: Temurin, runtime: /home/me/jdk/jre\n")
+        with mock.patch.object(bench, "git"), mock.patch.object(bench, "java_version", return_value=8), \
+                mock.patch.object(bench, "maven", return_value=(0, 1.0)), \
+                mock.patch.object(bench, "read_log", return_value=versions), \
+                mock.patch.object(bench, "reversed_commits", return_value=[("fix", "c1", True)]), \
+                mock.patch.object(bench, "first_parent_commits", return_value=("ref", [("one", "c2", None)])), \
+                mock.patch.object(bench, "replay") as replay, \
+                mock.patch("shutil.copytree", side_effect=lambda source, target, **options: (
+                    Path(target, "target", "dependency").mkdir(parents=True),
+                    Path(target, "target", "dependency", "org.jacoco.agent-0.8.16-runtime.jar").write_bytes(b""))), \
+                mock.patch("builtins.print"):
+            bench.main([*arguments, "--jdk", str(self.folder)])
+        return replay.call_args.args
+
+    def test_every_reverse_case_starts_from_the_recorded_state(self):
+        self.commit("start", A="bug", B="bug", C="old", D="syntax error", ATest="1", BTest="1", CTest="1", DTest="1")
+        cases = [("fix", self.commit("fix A", A="good", ATest="2"), True),
+                 ("no effect", self.commit("change B", B="good", BTest="2"), False),
+                 ("harmless fix", self.commit("change C", C="new", CTest="2"), True),
+                 ("uncompilable", self.commit("fix D", D="good", DTest="2"), True)]
+        tag = git(self.source, "rev-parse", "HEAD")
+
+        rows = self.replay(tag, bench.reversed_commits(self.source, tag, cases))
+
+        for tool in list(bench.TOOLS)[1:]:
+            [(_, _, recorded, recorded_dates)] = [build for build in self.maven.builds
+                                                  if build[0] == f"first-run-{tool}"]
+            for number, name, text in ((1, "A", "bug"), (2, "B", "bug"), (3, "C", "old")):
+                for round_number in (1, 2):
+                    with self.subTest(tool=tool, case=name, round=round_number):
+                        [(_, before, _, dates)] = [build for build in self.maven.builds
+                                                   if build[0] == f"round-{round_number}-case-{number}-{tool}"]
+                        self.assertEqual(before, {**recorded, main_file(name): text})
+                        self.assertEqual({source for source in dates if dates[source] != recorded_dates[source]},
+                                         {f"{name}.java"})
+            ran = [row["test classes run"] for row in rows if row["tool"] == tool]
+            self.assertEqual(ran, ["x.ATest", "x.BTest", "x.CTest"] * 2)
+        notes = {row["change"].split(" (")[0]: row["note"] for row in rows}
+        self.assertEqual(notes, {
+            "fix": "", "no effect": "invalid: fails without selection though nothing should: x.BTest",
+            "harmless fix": "invalid: no test class fails without selection",
+            "uncompilable": "invalid: does not build without selection"})
+
+    def test_every_tool_gets_the_same_build_or_the_bench_stops(self):
+        managed = ("<project><build><pluginManagement><plugins><plugin><artifactId>maven-surefire-plugin"
+                   "</artifactId><version>1</version></plugin></plugins></pluginManagement><plugins><plugin>"
+                   "<artifactId>maven-surefire-plugin</artifactId><version>2</version></plugin></plugins>"
+                   "</build></project>")
+        declared = "<project><build><plugins><plugin><artifactId>{}</artifactId></plugin></plugins></build></project>"
+        pom = self.folder / "pom.xml"
+        artifacts = dict(zip(list(bench.TOOLS)[1:], bench.TOOL_ARTIFACTS))
+
+        for text in (managed, "<project/>"):
+            for tool, artifact in artifacts.items():
+                with self.subTest(tool=tool, pom=text[:30]):
+                    pom.write_text(text, encoding="utf-8")
+                    bench.edit_pom(pom, tool, "2.22.2")
+                    with_tool = ElementTree.parse(pom).getroot()
+                    pom.write_text(text, encoding="utf-8")
+                    bench.edit_pom(pom, bench.NONE, "2.22.2")
+                    plain = ElementTree.parse(pom).getroot()
+                    plugins = with_tool.find("build/plugins")
+                    self.assertEqual(plugins[0].findtext("artifactId"), artifact)
+                    plugins.remove(plugins[0])
+                    self.assertEqual(ElementTree.tostring(with_tool), ElementTree.tostring(plain))
+                    versions = plain.iterfind("build/plugins/plugin[artifactId='maven-surefire-plugin']/version")
+                    self.assertEqual([version.text for version in versions], ["2.22.2"])
+
+        stops = [("cannot be read", "<project"), ("its root is <settings>, not <project>", "<settings/>"),
+                 *((f"already declares {artifact}", declared.format(artifact)) for artifact in artifacts.values())]
+        for reason, text in stops:
+            with self.subTest(reason):
+                pom.write_text(text, encoding="utf-8")
+                with self.assertRaises(SystemExit) as stopped:
+                    bench.edit_pom(pom, "Cocounit", "2.22.2")
+                for part in (str(pom), reason, "choose a reference commit"):
+                    self.assertIn(part, str(stopped.exception))
+
+        directory = self.folder / "out"
+        _, _, _, _, surefire, _, arguments, _, _ = self.run_main(str(directory))
+        settings = directory / "settings.xml"
+        self.assertEqual(surefire, bench.LANG_SUREFIRE)
+        self.assertEqual(arguments[arguments.index("-s") + 1], str(settings))
+        self.assertEqual(settings.read_text(encoding="utf-8"), "<settings/>\n")
+        for option in ("-B", "-Dmaven.test.failure.ignore=true", "-Dsurefire.runOrder=alphabetical"):
+            self.assertIn(option, arguments)
+        (self.folder / "x.log").write_text("", encoding="utf-8")
+        with mock.patch.object(bench, "maven", return_value=(0, 1.0)) as maven:
+            for tool in bench.TOOLS:
+                bench.build(self.folder, tool, arguments, {}, self.folder / "x.log", frozenset())
+        self.assertEqual([list(call.args[-len(arguments):]) for call in maven.call_args_list],
+                         [arguments] * len(bench.TOOLS))
+
+    def test_the_commits_are_the_ones_asked_for(self):
+        start = self.commit("start", A="bug", ATest="1")
+        fix = self.commit("fix A", A="good", ATest="2")
+        second = self.commit("second", B="1")
+        git(self.source, "checkout", "-q", "-b", "side")
+        side = self.commit("side", S="1")
+        git(self.source, "checkout", "-q", "main")
+        work = self.commit("main work", C="1")
+        git(self.source, "merge", "-q", "--no-ff", "-m", "merge", "side")
+        merge = git(self.source, "rev-parse", "HEAD")
+        head = self.commit("last", D="1")
+        git(self.folder, "clone", "-q", str(self.source), "clone")
+        source = self.folder / "clone"
+
+        for reference, branch, reason in (
+                ("0" * 40, "main", "unknown commit"), (side, "main", "not on the first-parent line"),
+                (start, "nope", "unknown branch"), (head, "main", "already the head"),
+                ("--all", "main", "not a name of a commit or a branch"),
+                (start, "--all", "not a name of a commit or a branch")):
+            with self.subTest(reference=reference, branch=branch):
+                with self.assertRaises(SystemExit) as stopped:
+                    bench.first_parent_commits(source, reference, branch)
+                self.assertIn(reason, str(stopped.exception))
+
+        reference, changes = bench.first_parent_commits(source, start, "main")
+        self.assertEqual(reference, start)
+        self.assertEqual(changes, [("fix A", fix, None), ("second", second, None), ("main work", work, None),
+                                   ("merge", merge, None), ("last", head, None)])
+
+        [(label, reversed_commit, must_fail)] = bench.reversed_commits(source, head, [("fix", fix, True)])
+        self.assertEqual((label, must_fail), (f"fix ({fix[:9]})", True))
+        self.assertEqual(git(source, "show", "--no-patch", "--format=%at %ct", reversed_commit), "0 0")
+        self.assertEqual(git(source, "diff", "--name-only", head, reversed_commit).splitlines(), [main_file("A")])
+        self.assertEqual(git(source, "show", f"{reversed_commit}:{main_file('A')}"), "bug")
+        self.assertEqual(git(source, "show", f"{reversed_commit}:{test_file('A')}"), "2")
+
+    def test_a_forward_replay_survives_a_commit_that_does_not_build(self):
+        start = self.commit("start", A="a0", B="b0", ATest="1", BTest="1")
+        changes = [(subject, self.commit(subject, **sources), None) for subject, sources in (
+            ("one", {"A": "a1"}), ("two", {"A": "syntax error"}), ("three", {"A": "a1", "B": "b1"}))]
+
+        rows = self.replay(start, changes)
+
+        for tool in list(bench.TOOLS)[1:]:
+            with self.subTest(tool=tool):
+                self.assertEqual([row["change"] for row in rows if row["tool"] == tool], ["one", "three"])
+                [three] = [row for row in rows if row["tool"] == tool and row["change"] == "three"]
+                self.assertEqual((three["test classes run"], three["dependent"]), ("x.BTest", "x.BTest"))
+                [(_, before, _, _)] = [build for build in self.maven.builds if build[0] == f"change-3-{tool}"]
+                self.assertIn("state.json", before)
+        self.assertEqual([row["change"] for row in rows if row["tool"] == bench.NONE], ["one", "two", "three"])
+        [broken] = [row for row in rows if row["change"] == "two"]
+        self.assertEqual(broken["note"], "does not build without selection, skipped for every tool")
+        self.assertEqual([build[0] for build in self.maven.builds if "change-2" in build[0]],
+                         ["untimed-change-2-without-selection"])
+        self.assertIn(changes[-1][1], (self.folder / "results" / "results.md").read_text(encoding="utf-8"))
+
+        bad = self.commit("bad reference", A="syntax error")
+        after = self.commit("after", A="a1")
+        (self.folder / "results").rename(self.folder / "first")
+        self.maven.builds.clear()
+        with self.assertRaises(SystemExit) as stopped:
+            self.replay(bad, [("after", after, None)])
+        for part in (bad, "does not build without selection", "warm-up-without-selection.log", "another reference"):
+            self.assertIn(part, str(stopped.exception))
+        self.assertEqual([build[0] for build in self.maven.builds], ["warm-up-without-selection"])
+
+    def test_each_test_class_is_judged_once(self):
+        a, b, tests, source = "x.ATest", "x.BTest", {"x.ATest", "x.BTest"}, "target/test-classes/x/ATest.java"
+        verdict = bench.Verdict
+        inner = "target/test-classes/x/ATest$Inner.class"
+        nested = {"target/test-classes/x/ATest.class": ("d1", source, frozenset({1})),
+                  inner: ("d2", source, frozenset({2}))}
+        nested_changed = {**nested, inner: ("d3", source, frozenset({2}))}
+        comment = {"src/test/java/x/ATest.java": [(1, 1, 1, 1)]}
+        without_tool = bench.Build(verdict.EVERY_TEST_CLASS, 1.0, None, frozenset(tests), frozenset(), frozenset())
+        with_tool = bench.Build(verdict.SELECTED, 1.0, None, frozenset({b}), frozenset({a}), frozenset())
+        # Case, test classes the tool ran, failing without selection, failing before, apart, what the change
+        # reaches (dependent, through changed code, on changed lines, new or changed, observable), expected levels.
+        table = [
+            ("failing", {b}, {a}, set(), set(), ({a}, {a}, {a}, set(), True),
+             {"dependent": {a}, "needless": {b}, "certain": {a}}),
+            ("on changed lines", {b}, set(), set(), set(), ({a}, {a}, {a}, set(), True),
+             {"dependent": {a}, "needless": {b}, "suspected": {a}}),
+            ("in the file only", {b}, set(), set(), set(), ({a}, {a}, set(), set(), True),
+             {"dependent": {a}, "needless": {b}, "gap": {a}}),
+            ("elsewhere but run", {a, b}, set(), set(), set(), ({b}, {b}, {b}, set(), True),
+             {"dependent": {b}, "needless": {a}}),
+            ("failing before", {b}, set(), {a}, set(), ({a}, {a}, {a}, set(), True),
+             {"dependent": {a}, "needless": {b}, "apart": {a}}),
+            ("unstable", {b}, set(), set(), {a}, ({a}, {a}, {a}, set(), True),
+             {"dependent": {a}, "needless": {b}, "apart": {a}}),
+            ("failing with the tool only", {b}, set(), set(),
+             bench.without_tool_failures({bench.NONE: [without_tool]}, with_tool), ({a}, {a}, {a}, set(), True),
+             {"dependent": {a}, "needless": {b}, "apart": {a}}),
+            ("new test class", {b}, set(), set(), set(), ({a}, set(), set(), {a}, True),
+             {"dependent": {a}, "needless": {b}, "suspected": {a}}),
+            ("test class changed in a nested class", {b}, set(), set(), set(),
+             bench.exposure(nested, nested_changed, {}, {}, tests),
+             {"dependent": {a}, "needless": {b}, "suspected": {a}}),
+            ("test class changed in a comment", {b}, set(), set(), set(),
+             bench.exposure(nested, nested, comment, {}, tests), {"needless": {b}}),
+        ]
+
+        for name, ran, failing, before, apart, reached, expected in table:
+            with self.subTest(name):
+                build = bench.Build(verdict.SELECTED, 1.0, None, frozenset(ran), frozenset(), frozenset())
+                without = [bench.Build(verdict.EVERY_TEST_CLASS, 1.0, None, frozenset(tests), frozenset(failing),
+                                       frozenset())] * 2
+                earlier = [bench.Build(verdict.EVERY_TEST_CLASS, 1.0, None, frozenset(tests), frozenset(before),
+                                       frozenset())]
+                levels = bench.judge(build, without, earlier, apart, reached)
+                self.assertEqual({level: set(found) for level, found in levels.items() if found}, expected)
+
+    def test_an_unseen_change_is_never_zero(self):
+        a, b, source, file = "x.ATest", "x.BTest", "target/classes/x/A.java", "target/classes/x/A.class"
+        base, base_source, sub, sub_source = ("target/test-classes/x/BaseTest.class", "target/test-classes/x/BaseTest.java",
+                                              "target/test-classes/x/SubTest.class", "target/test-classes/x/SubTest.java")
+        verdict = bench.Verdict
+        unchanged, changed = {file: ("d1", source, frozenset({1}))}, {file: ("d2", source, frozenset({1}))}
+        added = {file: ("d2", source, frozenset({1, 2}))}
+        seen = {a: {source: {1}}}
+        shared = bench.lines_by_test_class([(a, False, 5000.0), (b, False, 5001.0)],
+                                           [(0, {}), (1000, {source: {1}})])
+        self.assertIsNone(shared)
+        code = {"src/main/java/x/A.java": [(2, 0, 2, 1)]}
+        line = {"src/main/java/x/A.java": [(1, 1, 1, 1)]}
+        both = {a, b}
+        unseen = ("not observable", "not observable")
+        table = [
+            # case, old state, new state, change, trace, test classes, test classes run, suspected, needlessly run
+            ("added code", unchanged, added, code, seen, both, {a}, *unseen),
+            ("a resource", unchanged, unchanged, {"src/main/resources/x.properties": [(1, 1, 1, 1)]}, seen, both,
+             {a}, *unseen),
+            ("a pom.xml", unchanged, unchanged, {"pom.xml": [(1, 1, 1, 1)]}, seen, both, {a}, *unseen),
+            ("an inlined constant", unchanged, changed, {"src/main/java/x/A.java": [(3, 1, 3, 1)]}, seen, both,
+             {a}, *unseen),
+            ("a failed trace", unchanged, changed, line, None, both, {a}, *unseen),
+            ("a shared JVM session", unchanged, changed, line, shared, both, {a}, *unseen),
+            ("added code beside a new test class not run", unchanged,
+             {**added, "target/test-classes/x/BTest.class": ("t1", "target/test-classes/x/BTest.java", frozenset({1}))},
+             code, seen, both, {a}, "not observable; seen: x.BTest", "not observable"),
+            ("a test method added to an inherited test class",
+             {base: ("d1", base_source, frozenset({1})), sub: ("s", sub_source, frozenset({1}))},
+             {base: ("d2", base_source, frozenset({1, 2})), sub: ("s", sub_source, frozenset({1}))},
+             {"src/test/java/x/BaseTest.java": [(2, 0, 2, 1)]},
+             {"x.BaseTest": {base_source: {1}}, "x.SubTest": {base_source: {1}}},
+             {"x.BaseTest", "x.SubTest"}, {"x.BaseTest", "x.SubTest"}, *unseen),
+            ("identical digests, shifted lines", {file: ("d1", source, frozenset({3}))},
+             {file: ("d1", source, frozenset({5}))}, {"src/main/java/x/A.java": [(1, 0, 1, 2)]}, seen, both, {a},
+             "0", "0"),
+            ("a changed README", unchanged, unchanged, {"README.md": [(1, 1, 1, 1)]}, seen, both, set(), "0", "0"),
+        ]
+
+        for name, old, new, change, traced, tests, ran, suspected, needless in table:
+            with self.subTest(name):
+                reached = bench.exposure(old, new, change, traced, tests)
+                build = bench.Build(verdict.SELECTED, 1.0, None, frozenset(ran), frozenset(), frozenset())
+                without = bench.Build(verdict.EVERY_TEST_CLASS, 1.0, None, frozenset(tests), frozenset(), frozenset())
+                levels = bench.judge(build, [without], [without], set(), reached)
+                cells = bench.levels_cells([(build, levels)], reached)
+                self.assertEqual((cells[4], cells[2]), (suspected, needless))
+
+    def test_reports_and_trace_are_read_per_test_class(self):
+        modules = self.folder / "modules"
+        for module, name, tests, errors, failures, written in (
+                ("core", "x.PassTest", 1, 0, 0, 2500), ("core", "x.FailTest", 1, 0, 1, 3500),
+                ("web", "x.ErrorTest", 1, 1, 0, 4500), ("web", "x.EmptyTest", 0, 0, 0, 4700)):
+            report = modules / module / "target" / "surefire-reports" / f"TEST-{name}.xml"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(f'<testsuite name="{name}" tests="{tests}" errors="{errors}" failures="{failures}"/>',
+                              encoding="utf-8")
+            os.utime(report, (written, written))
+        text = "\n".join([
+            "class\tcore/target/classes/x/Util.class\tdigest-1",
+            "code\tcore/target/classes/x/Util.class\tUtil.java\t1,2,3",
+            "session\t1000000", "ran\tcore/target/classes/x/Maven.class\tMaven.java\t7",
+            "session\t2000000", "ran\tcore/target/classes/x/Util.class\tUtil.java\t1",
+            "session\t3000000", "ran\tcore/target/classes/x/Util.class\tUtil.java\t2",
+            "session\t3200000", "ran\tcore/target/classes/x/Util.class\tUtil.java\t3",
+            "ran\tcore/target/classes/x/Child.class\tChild.java\t9",
+            "session\t4000000", "ran\tweb/target/classes/x/Web.class\tWeb.java\t5"])
+
+        reports = bench.read_reports(modules)
+        classes, sessions = bench.parse_probe(text)
+
+        self.assertEqual({(name, failed) for name, failed, _ in reports},
+                         {("core/x.PassTest", False), ("core/x.FailTest", True), ("web/x.ErrorTest", True)})
+        self.assertEqual(classes, {"core/target/classes/x/Util.class": (
+            "digest-1", "core/target/classes/x/Util.java", frozenset({1, 2, 3}))})
+        self.assertEqual(bench.lines_by_test_class(reports, sessions), {
+            "core/x.PassTest": {"core/target/classes/x/Util.java": {1}},
+            "core/x.FailTest": {"core/target/classes/x/Util.java": {2, 3}, "core/target/classes/x/Child.java": {9}},
+            "web/x.ErrorTest": {"web/target/classes/x/Web.java": {5}}})
+
+    def test_a_tool_that_does_not_select_is_explained(self):
+        verdict = bench.Verdict
+        expected = frozenset({"m1/x.ATest", "m2/x.BTest", "m3/x.CTest", "m3/x.DTest"})
+        first = bench.Build(verdict.EVERY_TEST_CLASS, 1.0, None, expected, frozenset(), frozenset({"m2", "m3"}))
+        skipping = expected - {"m3/x.DTest"}
+        periodic = "[INFO] Clover: a full run, so as to increase the accuracy of subsequent optimized runs"
+        failed = "[ERROR] Failed to execute goal org.example:thing:1:run (x) on project two: boom"
+        # Case, tool, exit code, other log lines, artifacts whose goal line is logged, test classes run, verdict,
+        # failed goal, (reason, modules not reached, modules reached where nothing was skipped), selection time.
+        table = [
+            ("a class skipped", "Cocounit", 0, ["[INFO] Cocounit: checksums computed in 12 ms"], ("two", "three"),
+             skipping, verdict.SELECTED, "", ("selected", {"m1"}, {"m2"}), "not available"),
+            ("all run", "Cocounit", 0, [], ("two", "three"), expected, verdict.EVERY_TEST_CLASS, "",
+             ("did not select: ran every test class", {"m1"}, set()), "not available"),
+            ("a failed goal", "Cocounit", 1, [failed], ("two", "three"), set(), verdict.FAILED,
+             "org.example:thing:1:run",
+             ("did not select: build failed (org.example:thing:1:run)", {"m1"}, set()), "not available"),
+            ("a stopped JVM and exit 0", "Cocounit", 0, ["[ERROR] SurefireBooterForkException: The forked VM"],
+             ("two", "three"), set(), verdict.FAILED, "surefire:test, its JVM stopped",
+             ("did not select: build failed (surefire:test, its JVM stopped)", {"m1"}, set()), "not available"),
+            ("a periodic full run", "OpenClover", 0, [periodic], ("two", "three"), expected,
+             verdict.PERIODIC_FULL_RUN, "", ("did not select: only periodic full runs", {"m1"}, set()),
+             "not available"),
+            ("no test snapshot file", "OpenClover", 0, ["[INFO] Clover: no test snapshot file found"],
+             ("two", "three"), expected, verdict.EVERY_TEST_CLASS, "",
+             ("did not select: ran every test class", {"m1"}, set()), "not available"),
+            ("STARTS times", "STARTS", 0, ["[INFO] COMPUTING CHANGES: 6,104", "[INFO] COMPUTING CHANGES: 6.104"],
+             ("two", "three"), skipping, verdict.SELECTED, "", ("selected", {"m1"}, {"m2"}), "12.208"),
+        ]
+
+        for number, (name, tool, code, lines, artifacts, ran, outcome, goal, reason, selection) in enumerate(table):
+            with self.subTest(name):
+                directory = self.folder / f"case-{number}"
+                for index, artifact in enumerate(("one", "two", "three"), 1):
+                    (directory / f"m{index}").mkdir(parents=True)
+                    (directory / f"m{index}" / "pom.xml").write_text(
+                        f"<project><artifactId>{artifact}</artifactId></project>", encoding="utf-8")
+                for test_class in ran:
+                    module, class_name = test_class.split("/")
+                    report = directory / module / "target" / "surefire-reports" / f"TEST-{class_name}.xml"
+                    report.parent.mkdir(parents=True, exist_ok=True)
+                    report.write_text(f'<testsuite name="{class_name}" tests="1" errors="0" failures="0"/>',
+                                      encoding="utf-8")
+                log = directory / "build.log"
+                log.write_text("\n".join([*(f"[INFO] --- {bench.TOOLS[tool][2]} (bench) @ {artifact} ---"
+                                            for artifact in artifacts), *lines]), encoding="utf-8")
+                with mock.patch.object(bench, "maven", return_value=(code, 2.0)), \
+                        mock.patch.object(bench, "delete_reports"):
+                    build = bench.build(directory, tool, [], {}, log, expected)
+                self.assertEqual((build.verdict, build.failed_goal), (outcome, goal))
+                self.assertEqual(bench.seconds_text(build.selection_seconds, 3), selection)
+                self.assertEqual(bench.explain((first, expected), [(build, expected)]), reason)
+
+    def test_the_result_files_can_be_read_alone(self):
+        *_, facts = self.run_main(str(self.folder / "out"), "--repository", str(self.source), "--reference", "ref",
+                                  "--branch", "main", "--maven-option=-Dkey=/home/me/x", "--maven-option=-Pfast")
+        shown = dict(facts)
+        self.assertEqual((shown["Project"], shown["Maven options"], shown["Maven"], shown["Java"]),
+                         ("not shown (local path or other address)", "-Dkey=<path> -Pfast", "3.9.16",
+                          "1.8.0_382, Temurin"))
+        self.assertIn("processors", shown["Machine"])
+        for value in shown.values():
+            self.assertNotIn("/home/me", value)
+            self.assertNotIn(str(self.source), value)
+
+        verdict, both, root = bench.Verdict, frozenset({"x.ATest", "x.BTest"}), frozenset({""})
+        recorded = {tool: [bench.Build(verdict.EVERY_TEST_CLASS, seconds, None, both, frozenset(), root)]
+                    for tool, seconds in zip(bench.TOOLS, (40.0, 50.0, 44.0, 45.5))}
+        recorded["OpenClover"] = [bench.Build(verdict.FAILED, 120.0, None, frozenset(), frozenset(), frozenset(),
+                                              "clover:5.1.1:setup")]
+        reaches = ({"x.ATest"}, {"x.ATest"}, {"x.ATest"}, set(), True)
+        reverse, forward = self.folder / "reverse", self.folder / "forward"
+        reverse.mkdir()
+        forward.mkdir()
+        skipped = frozenset({"x.BTest"})
+        builds = {"ref": recorded, "c1": {
+            bench.NONE: [bench.Build(verdict.EVERY_TEST_CLASS, seconds, None, both, frozenset({"x.ATest"}), root)
+                         for seconds in (40.0, 41.0, 42.0)],
+            "Cocounit": [bench.Build(verdict.SELECTED, 10.0, None, skipped, frozenset(), root),
+                         bench.Build(verdict.FAILED, 99.0, None, frozenset(), frozenset(), frozenset(),
+                                     "cocounit:2.1.0:select"),
+                         bench.Build(verdict.SELECTED, 30.0, None, skipped, frozenset(), root)],
+            "Ekstazi": [bench.Build(verdict.SELECTED, 5.0, None, skipped, frozenset(), root)] * 3,
+            "STARTS": [bench.Build(verdict.SELECTED, 6.0, selection, skipped, frozenset(), root)
+                       for selection in (1.5, 2.5, 3.5)],
+            "OpenClover": [bench.Build(verdict.FAILED, 55.0, None, frozenset(), frozenset(), frozenset(),
+                                       "clover:5.1.1:setup")] * 3}}
+        bench.write_results(reverse, [("Replay", "reverse")], [("fix one", "c1", True)], builds, {"c1": reaches},
+                            {"c1": "ref"})
+        one = [bench.Build(verdict.SELECTED, 5.0, None, frozenset({"x.ATest"}), frozenset(), root)]
+        later = {"ref": recorded, "c2": {bench.NONE: [bench.Build(verdict.EVERY_TEST_CLASS, 40.0, None, both,
+                                                                    frozenset(), root)] * 2,
+                                         **{tool: one for tool in list(bench.TOOLS)[1:]}}}
+        bench.write_results(forward, facts, [("fix | pipe", "c2", None)], later, {"c2": reaches}, {"c2": "ref"})
+
+        texts = {name: (folder / "results.md").read_text(encoding="utf-8")
+                 for name, folder in (("reverse", reverse), ("forward", forward))}
+        with open(reverse / "results.csv", encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual([(row["build seconds"], row["outcome"]) for row in rows if row["tool"] == "Cocounit"],
+                         [("10.0", "selected"), ("99.0", "build failed (cocounit:2.1.0:select)"),
+                          ("30.0", "selected")])
+        with open(forward / "results.csv", encoding="utf-8", newline="") as stream:
+            self.assertEqual({row["change"] for row in csv.DictReader(stream)}, {"fix | pipe"})
+
+        def row_of(text, start):
+            [row] = [line[2:-2].split(" | ") for line in text.splitlines() if line.startswith(start)]
+            return row
+
+        median = row_of(texts["reverse"], "| fix one | Cocounit | ")
+        self.assertEqual(median[3:6], ["20.0", "10.0", "30.0"])
+        self.assertIn("build failed (cocounit:2.1.0:select) (1 of 3)", median[2])
+        self.assertEqual(row_of(texts["reverse"], "| STARTS | ")[4:], ["45.5", "+5.5"])
+        self.assertEqual(row_of(texts["reverse"], "| fix one | STARTS | ")[6], "2.500")
+        self.assertEqual(row_of(texts["reverse"], "| Cocounit | ")[4:], ["50.0", "+10.0"])
+        self.assertEqual(row_of(texts["reverse"], "| OpenClover | ")[4:],
+                         ["120.0, build failed (clover:5.1.1:setup)", "not available"])
+        self.assertTrue(row_of(texts["forward"], "| fix &#124; pipe (c2) | Cocounit | "))
+        for name, text in texts.items():
+            with self.subTest(name):
+                for sentence in ("A person must read it", "never ranks a tool", "First-run overhead (s)",
+                                 "The bench adds the test classes that are themselves new or changed"):
+                    self.assertIn(sentence, text)
+                self.assertNotIn("/home", text)
+                self.assertNotIn(str(self.folder), text)
+                for block in text.split("\n\n"):
+                    lines = block.splitlines()
+                    if lines and lines[0].startswith("| "):
+                        self.assertEqual({line.count("|") for line in lines}, {len(lines[0].split(" | ")) + 1})
+        for sentence in ("Build times are a single measure", "alphabetical order unless the project's POM sets its own",
+                         "That is a weak proof", "Build time (s, single measure)"):
+            self.assertIn(sentence, texts["forward"])
+            self.assertNotIn(sentence, texts["reverse"])
+        self.assertIn("Median (s)", texts["reverse"])
+        self.assertNotIn("Median (s)", texts["forward"])
+
+    def test_unusable_arguments_are_refused(self):
+        full = self.folder / "full"
+        full.mkdir()
+        (full / "earlier.md").write_text("old", encoding="utf-8")
+        outside, inside = self.folder / "outside", bench.ROOT / "bench-results"
+        jdk = ["--jdk", str(self.folder)]
+        project = ["--repository", "https://example.com/x.git", "--reference", "a", "--branch", "b"]
+        table = (
+            ("inside the checkout", inside, [], 8, "is inside the checkout"),
+            ("a space", self.folder / "with space", [], 8, "holds a space"),
+            ("not empty", full, [], 8, "is not an empty folder"),
+            ("reference alone", outside, ["--reference", "a"], 8, "go together"),
+            ("Java 21 in the reverse replay", outside, [], 21, "needs a JDK 8, not Java 21"),
+            ("a password", outside, [*project[:1], "https://user:secret@example.com/x.git", *project[2:]], 8,
+             "holds credentials"))
+
+        for name, directory, arguments, java, reason in table:
+            with self.subTest(name):
+                with mock.patch.object(bench, "java_version", return_value=java), \
+                        mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
+                        self.assertRaises(SystemExit) as stopped:
+                    bench.parse_arguments([str(directory), *jdk, *arguments])
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertIn(reason, stderr.getvalue())
+                self.assertNotIn("secret", stderr.getvalue())
+        self.assertFalse(outside.exists())
+        self.assertFalse(inside.exists())
+        self.assertFalse((self.folder / "with space").exists())
+        self.assertEqual([path.name for path in full.iterdir()], ["earlier.md"])
+
+        with mock.patch.object(bench, "java_version", return_value=21):
+            options = bench.parse_arguments([str(outside), *jdk, *project])
+        self.assertEqual(options.java, 21)
+        self.assertEqual(bench.build_environment(options.jdk, options.java)["JAVA_TOOL_OPTIONS"],
+                         "-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow")
+        self.assertFalse(outside.exists())
+
+    def test_the_bench_stays_out_of_every_build(self):
+        found = counted_sites(lambda text: text.count("bench.py") + text.count("bench/probe"),
+                              ["**/pom.xml", "ci/gates.json", "ci/check.py", ".github/workflows/*.yml",
+                               "cocounit-maven-plugin/src/it/**/*"])
+        assert_listed_exactly(self, found, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -402,6 +402,40 @@ python3 ci/check.py --guards # guards only
 
 Instructions for agents and humans start from `CLAUDE.md`.
 
+### Compare with other tools
+
+`bench/bench.py` compares Cocounit, Ekstazi, STARTS, OpenClover and a
+build without test selection on real commits. It needs Python 3.10 or
+later, Git, network access and a JDK 8, and is part of no build:
+
+```sh
+JAVA_HOME=/path/to/jdk8 python3 bench/bench.py ../bench-results
+```
+
+It takes eleven merged changes out of Commons Lang 3.8.1, one at a
+time, and keeps their tests: a tool that skips a test class that then
+fails missed it. Allow one to two hours on a quiet machine.
+
+To replay the commits of another Maven project, from a reference
+commit to the head of a branch:
+
+```sh
+python3 bench/bench.py ../bench-results --jdk /path/to/jdk \
+  --repository https://example.org/project.git --reference v1.0 --branch main \
+  --surefire 2.22.2 --maven-option=-Pprofile
+```
+
+`--jdk` defaults to `JAVA_HOME`, `--surefire` to the project's own
+version, and `--maven-option` can be repeated. Each commit takes one
+build per tool and up to three more. The replayed project runs its own
+build with your rights: replay only projects you would build yourself.
+
+The folder must be new or empty, outside the checkout, with no space in
+its path. It receives `results.md` to read, `results.csv` with one row
+per build, and the clones, the logs and a Maven repository, which you
+can delete. Only Maven itself goes elsewhere: the wrapper keeps it in
+`~/.m2/wrapper`.
+
 ## Release
 
 The `Release` workflow (`.github/workflows/release.yml`) publishes the
