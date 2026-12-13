@@ -187,7 +187,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
 
         boolean isForkMode = isForkMode(surefirePlugin);
         // Include agent to be used during test run.
-        addJavaAgent(isForkMode ? Config.AgentMode.JUNITFORK : Config.AgentMode.JUNIT);
+        addJavaAgent(isForkMode ? Config.AgentMode.JUNITFORK : Config.AgentMode.JUNIT, surefirePlugin.getVersion());
 
         List<String> nonAffectedClasses = computeNonAffectedClasses();
         // Append excludes list to "excludesFile".
@@ -317,7 +317,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     /**
      * Sets property to pass Cocounit agent to surefire plugin.
      */
-    private void addJavaAgent(Config.AgentMode junitMode) throws MojoExecutionException {
+    private void addJavaAgent(Config.AgentMode junitMode, String surefireVersion) throws MojoExecutionException {
         try {
             URL agentJarURL = Types.extractJarURL(CocounitAgent.class);
             if (agentJarURL == null) {
@@ -325,18 +325,14 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             }
             Properties properties = project.getProperties();
             String oldValue = properties.getProperty(ARG_LINE_PARAM_NAME);
-            properties.setProperty(ARG_LINE_PARAM_NAME, prepareCocounitOptions(agentJarURL, junitMode) + " " + (oldValue == null ? "" : oldValue));
+            properties.setProperty(ARG_LINE_PARAM_NAME,
+                AbstractMojoInterceptor.javaAgentArgument(agentJarURL, junitMode, surefireVersion) + getOptions() +
+                " " + (oldValue == null ? "" : oldValue));
         } catch (IOException ex) {
             throw new MojoExecutionException("Unable to set path to agent", ex);
         } catch (URISyntaxException ex) {
             throw new MojoExecutionException("Unable to set path to agent", ex);
         }
-    }
-
-    private String prepareCocounitOptions(URL agentJarURL, Config.AgentMode junitMode) throws URISyntaxException {
-        String agentAbsolutePath = new File(agentJarURL.toURI().getSchemeSpecificPart()).getAbsolutePath();
-        return "-javaagent:" + agentAbsolutePath + "=mode=" + junitMode +
-            "," + getOptions();
     }
 
     /**
