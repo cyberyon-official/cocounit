@@ -3,6 +3,8 @@
 
   python3 bench/bench.py <directory>
       reverse replay: eleven merged changes taken out of Commons Lang
+  python3 bench/bench.py <directory> --project digiwf-core --tool Cocounit --tool STARTS
+      reverse replay of a multi-module project (or xs2a), with the named tools
   python3 bench/bench.py <directory> --repository <url> --reference <commit> --branch <name>
       forward replay: each commit of the branch after the reference
 
@@ -77,10 +79,73 @@ CASES = [
     ("same behaviour", "ae6a24dd439a7b778e35b484a3a6eae1a8eb64d7", False),
 ]
 
+# Without these, OpenClover stops in a module where it selects nothing.
+NO_TEST_IS_NO_FAILURE = ["-Dsurefire.failIfNoSpecifiedTests=false", "-Dfailsafe.failIfNoSpecifiedTests=false",
+                         "-Dit.failIfNoSpecifiedTests=false"]
+TASK_LIST = "digiwf-task/digiwf-tasklist-service/src/main"
+TASK_MAPPER = f"{TASK_LIST}/java/de/muenchen/oss/digiwf/task/service/adapter/in/rest/mapper/TaskMapper.java"
+TASK_API_PATCH = f"""\
+--- a/{TASK_LIST}/api/openapi.yml
++++ b/{TASK_LIST}/api/openapi.yml
+@@ -187,7 +187,7 @@ paths:
+         404:
+           description: Task not found.
+
+-  /tasks/id/{{taskId}}/undefer:
++  /tasks/id/{{taskId}}/undeferred:
+     parameters:
+       - $ref: '#/components/parameters/TaskIdParam'
+     post:
+"""
+TASK_MAPPER_PATCH = f"""\
+--- a/{TASK_MAPPER}
++++ b/{TASK_MAPPER}
+@@ -39,7 +39,7 @@ public interface TaskMapper {{
+   @Mapping(target = "processName", source = "task.sourceReference.name")
+   @Mapping(target = "processInstanceId", source = "task.sourceReference.instanceId")
+   @Mapping(target = "variables", source = "task.payload")
+-  @Mapping(target = "schemaRef", source = "schemaRef")
++  @Mapping(target = "schemaRef", ignore = true)
+   @Mapping(target = "cancelable", source = "cancelable")
+   @Mapping(target = "schemaType", source = "schemaType")
+   @Mapping(target = "tag", source = "tag")
+"""
+
+
+class Project(NamedTuple):
+    """A pinned project of the reverse replay."""
+    repository: str
+    commit: str
+    java: int
+    changes: list  # as CASES; a patch instead of a commit is applied as it is
+    options: list
+    surefire: str | None  # None: the project's own
+    phase: str
+    rounds: int
+    mirrored: str = ""  # id of a repository that no longer answers
+
+
+PROJECTS = {
+    "commons-lang": Project(LANG, LANG_TAG, 8, CASES, LANG_OPTIONS, LANG_SUREFIRE, "test", ROUNDS),
+    "digiwf-core": Project(
+        "https://github.com/it-at-m/digiwf-core.git", "bd734914372010de62273a92bd1a424cbe569a10", 21,
+        [("Lombok class ErrorApiImpl", "bd33c4d09e8287cc92f46dcbbdce8c7b7a756af3", True),
+         ("OpenAPI description of the task list", TASK_API_PATCH, True),
+         ("MapStruct mapper TaskMapper", TASK_MAPPER_PATCH, True)],
+        NO_TEST_IS_NO_FAILURE, None, "verify", 1),
+    "xs2a": Project(
+        "https://github.com/adorsys/xs2a.git", "2603384ef166699b138c1511c39d14f950633737", 21,
+        [("Lombok class AisConsent", "aafb3ed7b459d87a81d8ad93f502ea6c2bc5ffed", True),
+         ("EndpointAccessChecker", "f01ad1aa22d1a1ca75cbff8a3cc04688fda32b23", True)],
+        NO_TEST_IS_NO_FAILURE, None, "verify", 1, mirrored="gitlab-maven"),
+}
+MAVEN_CENTRAL = "https://repo.maven.apache.org/maven2"
+
 DOCUMENTATION = re.compile(r"\.md$|(^|/)src/(site|changes)/")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 CLASS_FILE = re.compile(r"(?:(.*)/)?target/(test-)?classes/([^$]*)(?:\$.*)?\.class")
 FAILED_GOAL = re.compile(r"Failed to execute goal (\S+:\S+)")
+FIRST_ERROR = re.compile(r"^\[ERROR\] +(\S.*?)\s*$", re.M)
 COMPUTING_CHANGES = re.compile(r"COMPUTING CHANGES: (\d+)[.,](\d+)")
 STOPPED_TEST_JVM = "SurefireBooterForkException"
 PERIODIC_FULL_RUN = "so as to increase the accuracy of subsequent optimized runs"
@@ -104,6 +169,7 @@ class Build(NamedTuple):
     failed: frozenset
     modules: frozenset  # where the tool's goal ran
     failed_goal: str = ""
+    integration: frozenset = frozenset()  # the integration test classes run
 
 
 # Processes
@@ -188,18 +254,23 @@ def first_parent_commits(source, reference, branch):
 
 
 def reversed_commits(source, tag, cases):
-    """One commit per case: the tag without the main code of the case's change."""
+    """One commit per case: the tag without the main code of the case's change, or with its prepared patch."""
     changes = []
     for label, change, must_fail in cases:
-        patch = git(source, "diff-tree", "-p", "--no-ext-diff", change + "^", change, "--", "src/main")
+        if "\n" in change:
+            patch, direction, shown, subject = change, [], "prepared change", f"Prepare {label}"
+        else:
+            patch = git(source, "diff-tree", "-p", "--no-ext-diff", change + "^", change, "--",
+                        ":(glob)**/src/main/**")
+            direction, shown, subject = ["-R"], change[:9], f"Take out {change}"
         git(source, "read-tree", tag)
-        git(source, "apply", "-R", "--cached", "--whitespace=nowarn", text=patch)
+        git(source, "apply", *direction, "--cached", "--whitespace=nowarn", text=patch)
         tree = git(source, "write-tree").strip()
         # `git commit-tree` adds the current date: the id would change at every run.
         commit = git(source, "hash-object", "-t", "commit", "-w", "--stdin", text=(
             f"tree {tree}\nparent {tag}\nauthor bench <bench@localhost> 0 +0000\n"
-            f"committer bench <bench@localhost> 0 +0000\n\nTake out {change}\n")).strip()
-        changes.append((f"{label} ({change[:9]})", commit, must_fail))
+            f"committer bench <bench@localhost> 0 +0000\n\n{subject}\n")).strip()
+        changes.append((f"{label} ({shown})", commit, must_fail))
     return changes
 
 
@@ -219,7 +290,8 @@ def folder_name(tool):
 
 
 def clone(source, directory):
-    git(source, "clone", "-q", "--no-checkout", "--shared", "-c", "core.autocrlf=false", str(source), str(directory))
+    git(source, "clone", "-q", "--no-checkout", "--shared", "-c", "core.autocrlf=false", "-c", "core.longpaths=true",
+        str(source), str(directory))
 
 
 def restore(recorded, live):
@@ -275,6 +347,9 @@ def edit_pom(pom, tool, surefire):
         found = parent.find("{*}" + tag)
         return add(parent, tag) if found is None else found
 
+    # A POM's own order wins over the command line.
+    for order in project.iterfind(".//{*}runOrder"):
+        order.text = "alphabetical"
     plugins = child(child(project, "build"), "plugins")
     if surefire:
         declared = [entry for entry in plugins if (entry.findtext("{*}artifactId") or "").strip()
@@ -290,10 +365,10 @@ def edit_pom(pom, tool, surefire):
 
 # Builds
 
-def read_reports(directory):
+def read_reports(directory, kinds=("surefire", "failsafe")):
     """Returns [(test class, whether it failed, when its report was written in ms)]."""
     reports = []
-    for report in directory.glob("**/target/surefire-reports/TEST-*.xml"):
+    for report in (found for kind in kinds for found in directory.glob(f"**/target/{kind}-reports/TEST-*.xml")):
         suite = ElementTree.parse(report).getroot()
         if int(suite.get("tests")):
             module = report.parents[2].relative_to(directory).as_posix()
@@ -305,14 +380,21 @@ def read_reports(directory):
 
 def delete_reports(directory):
     """A report of an earlier build would read as a test class run."""
-    for reports in list(directory.glob("**/target/surefire-reports")):
-        shutil.rmtree(reports)
+    for kind in ("surefire", "failsafe"):
+        for reports in list(directory.glob(f"**/target/{kind}-reports")):
+            shutil.rmtree(reports)
 
 
-def build(directory, tool, arguments, environment, log, expected):
-    """Runs one timed build; `expected` holds the test classes run without selection."""
+def answerable(tool, build):
+    """The test classes of a build without selection that the tool has to run or skip."""
+    return build.ran if "test" in TOOLS[tool][1] else build.ran - build.integration
+
+
+def build(directory, tool, arguments, environment, log, expected, phase="test"):
+    """Runs one timed build; `expected` holds the test classes the tool answers for."""
     delete_reports(directory)
-    code, seconds = maven(directory, log, environment, *TOOLS[tool][1], *arguments)
+    command = [phase if part == "test" else part for part in TOOLS[tool][1]]
+    code, seconds = maven(directory, log, environment, *command, *arguments)
     text = read_log(log)
     if failure := failure_of(code, text):
         return Build(Verdict.FAILED, seconds, None, frozenset(), frozenset(), frozenset(), failure)
@@ -324,16 +406,20 @@ def build(directory, tool, arguments, environment, log, expected):
                         if (directory / module / "pom.xml").exists() and ElementTree.parse(
                             directory / module / "pom.xml").findtext("{*}artifactId", "").strip() in reached)
     return Build(verdict_of(text, expected, ran), seconds, selection_seconds(text), ran,
-                 frozenset(name for name, failed, _ in reports if failed), modules)
+                 frozenset(name for name, failed, _ in reports if failed), modules,
+                 integration=frozenset(name for name, _, _ in read_reports(directory, ["failsafe"])))
 
 
 def failure_of(code, log_text):
-    """The goal that stopped the build, or an empty text."""
+    """The goal that stopped the build, else Maven's first error, or an empty text."""
     # Told to ignore test failures, Maven exits 0 even when a test JVM crashed.
     if not code:
-        return "surefire:test, its JVM stopped" if STOPPED_TEST_JVM in log_text else ""
-    goal = FAILED_GOAL.search(log_text)
-    return goal[1] if goal else "no goal named in its log"
+        return "a test JVM stopped" if STOPPED_TEST_JVM in log_text else ""
+    if goal := FAILED_GOAL.search(log_text):
+        return goal[1]
+    error = FIRST_ERROR.search(log_text)
+    # The results name no path of the machine.
+    return error[1] if error and not re.search(r"[/\\]", error[1]) else "no goal named in its log"
 
 
 def verdict_of(log_text, expected, ran):
@@ -389,7 +475,7 @@ def trace_agent(probe_directory):
     return agent
 
 
-def trace(directory, commit, surefire, probe_directory, arguments, environment, log):
+def trace(directory, commit, surefire, probe_directory, arguments, environment, log, phase):
     """Builds the commit with one traced JVM per test class."""
     put(directory, commit, NONE, surefire)
     delete_reports(directory)
@@ -398,7 +484,7 @@ def trace(directory, commit, surefire, probe_directory, arguments, environment, 
     agent = trace_agent(probe_directory)
     options = f"-javaagent:{agent}=destfile={execution} {environment.get('JAVA_TOOL_OPTIONS', '')}"
     code, _ = maven(directory, log, {**environment, "JAVA_TOOL_OPTIONS": options.strip()},
-                    "test", "-DforkCount=1", "-DreuseForks=false", *arguments)
+                    phase, "-DforkCount=1", "-DreuseForks=false", *arguments)
     traced, failure = None, failure_of(code, read_log(log))
     reason = f"build failed ({failure})" if failure else "the build left no trace file"
     if not failure and execution.exists():
@@ -511,7 +597,7 @@ def judge(build, without, before, apart, reached):
             "suspected": suspected, "gap": (skipped & through_code) - certain - suspected, "apart": apart}
 
 
-def judge_all(changes, builds, exposures, previous):
+def judge_all(changes, builds, exposures, previous, rounds):
     """Returns [(change, tool, round, build, levels or None)], in the order of the builds."""
     unstable = set()
     for state in builds.values():
@@ -522,7 +608,7 @@ def judge_all(changes, builds, exposures, previous):
     broken = {tool: set().union(*(without_tool_failures(builds[reference], build) for build in recordings))
               for tool, recordings in builds[reference].items()}
     judged = []
-    for number in range(ROUNDS):
+    for number in range(rounds):
         for change in changes:
             state = builds.get(change[1], {})
             for tool in TOOLS:
@@ -535,7 +621,8 @@ def judge_all(changes, builds, exposures, previous):
                 if build.verdict != Verdict.FAILED:
                     broken[tool] |= without_tool_failures(state, build)
                     if change[1] in exposures:
-                        levels = judge(build, state[NONE], builds[previous[change[1]]][NONE],
+                        without = [other._replace(ran=answerable(tool, other)) for other in state[NONE]]
+                        levels = judge(build, without, builds[previous[change[1]]][NONE],
                                        unstable | broken[tool], exposures[change[1]])
                 judged.append((change, tool, number + 1, build, levels))
     return judged
@@ -604,11 +691,18 @@ READING = [
     "STARTS compiles twice, as its goal starts a build of its own. Selection time is what the tool logs to "
     "find the affected test classes; the others log none.",
 ]
-WEAK_PROOF = ("No tool has a certain miss. That is a weak proof: a change breaks one or two test classes, "
+INTEGRATION_READING = [
+    "STARTS ends before the integration tests. Its times leave them out, so its first-run overhead is not "
+    "available, and none of them counts as its miss.",
+]
+WEAK_PROOF = ("No tool has a certain miss. That is a weak proof: a change breaks few test classes, "
               "if any, so a wrong skip of any other one stays unseen.")
+REVERSE_READING = [
+    "A change named with a commit is an upstream change taken out. A prepared change was written for the bench.",
+]
 FORWARD_READING = [
     "Build times are a single measure. The build without selection is the second of two, so it may compile less.",
-    "Test classes run in alphabetical order unless the project's POM sets its own.",
+    "Test classes run in alphabetical order unless a module's POM sets its own.",
 ]
 
 
@@ -639,17 +733,23 @@ def names(test_classes, observable=True):
     return f"not observable; seen: {listed}" if listed else "not observable"
 
 
-def write_results(directory, facts, changes, builds, exposures, previous):
-    judged = judge_all(changes, builds, exposures, previous)
+def write_results(directory, facts, changes, builds, exposures, previous, rounds=ROUNDS, not_run=frozenset()):
+    judged = judge_all(changes, builds, exposures, previous, rounds)
     write_csv(directory / "results.csv", judged, builds, exposures)
     forward = changes[0][2] is None
+    with_integration = bool(not_run) or any(integration_of(state) for state in builds.values())
+    reading = (READING + (INTEGRATION_READING if with_integration else [])
+               + (FORWARD_READING if forward else REVERSE_READING))
     lines = ["# Test selection tools compared", ""]
     lines += table(["Setting", "Value"], facts)
-    lines += ["## How to read", ""] + [f"- {sentence}" for sentence in READING + (FORWARD_READING if forward else [])]
+    lines += ["## How to read", ""] + [f"- {sentence}" for sentence in reading]
     levels = [result for _, tool, _, _, result in judged if tool != NONE and result]
     if levels and not any(result["certain"] for result in levels):
         lines.append(f"- {WEAK_PROOF}")
-    lines += ["", "## Tools", ""] + tools_table(changes, builds)
+    lines += ["", "## Tools", ""] + tools_table(changes, builds, with_integration)
+    if with_integration:
+        lines += ["Integration test classes not run, because each fails here without selection at the pinned commit: "
+                  + (cell(" ".join(sorted(not_run))) or "none"), ""]
     lines += ["## Changes", ""] + changes_table(judged, builds, exposures, forward)
     (directory / "results.md").write_text("\n".join(lines), encoding="utf-8", newline="\n",
                                           errors="backslashreplace")
@@ -659,42 +759,66 @@ def write_csv(path, judged, builds, exposures):
     with open(path, "w", encoding="utf-8", newline="", errors="backslashreplace") as output:
         writer = csv.writer(output)
         writer.writerow(["change", "commit", "note", "tool", "round", "outcome", "build seconds",
-                         "selection seconds", "test classes run", "test classes failed", "dependent",
-                         "needlessly run", "certain misses", "suspected misses", "class-level gaps", "apart"])
+                         "selection seconds", "test classes run", "integration test classes run",
+                         "test classes failed", "dependent", "needlessly run", "certain misses",
+                         "suspected misses", "class-level gaps", "apart"])
         for change, tool, number, build, levels in judged:
             row = [change[0], change[1], problem(change, builds), tool, number, outcome(build),
                    seconds_text(build.seconds), seconds_text(build.selection_seconds, 3)]
             if levels is None:
-                row += ["not available"] * 8
+                row += ["not available"] * 9
             else:
                 observable = exposures[change[1]][-1]
-                row += [names(build.ran), names(build.failed), names(levels["dependent"], observable),
+                row += [names(build.ran), names(build.integration), names(build.failed),
+                        names(levels["dependent"], observable),
                         names(levels["needless"]) if observable else names((), False), names(levels["certain"]),
                         names(levels["suspected"], observable), names(levels["gap"], observable),
                         names(levels["apart"])]
             writer.writerow(row)
 
 
-def tools_table(changes, builds):
+def tools_table(changes, builds, with_integration):
     reference = next(iter(builds))
 
-    def with_expected(commit, build):
-        return build, set().union(*(without.ran for without in builds[commit][NONE]))
+    integration = frozenset().union(*(integration_of(state) for state in builds.values()))
+
+    def integration_cell(made):
+        if not integration:
+            return "none run without selection"
+        if not any(expected & integration for _, expected in made):
+            return "never runs them"
+        completed = [(build, expected & integration) for build, expected in made if build.verdict != Verdict.FAILED]
+        if not completed:
+            return "not available"
+        return "selected" if any(expected - build.ran for build, expected in completed) else "ran all"
 
     baseline = builds[reference][NONE][-1].seconds
-    rows = [[NONE, "every test class runs", "", "", seconds_text(baseline), ""]]
+    rows = [[NONE, "every test class runs", "", "", "", seconds_text(baseline), ""]]
     for tool in list(TOOLS)[1:]:
+        if tool not in builds[reference]:
+            rows.append([tool, "not chosen for this run", "", "", "", "", ""])
+            continue
         first = builds[reference][tool][-1]
-        reason, missed, idle = explain(with_expected(reference, first), [
-            with_expected(commit, build) for _, commit, _ in changes
-            for build in builds.get(commit, {}).get(tool, [])])
+        made = [(build, set().union(*(answerable(tool, without) for without in builds[commit][NONE])))
+                for commit, build in [(reference, first), *(
+                    (commit, build) for _, commit, _ in changes for build in builds.get(commit, {}).get(tool, []))]]
+        reason, missed, idle = explain(made[0], made[1:])
         failed = first.verdict == Verdict.FAILED
-        rows.append([tool, reason, " ".join(module or "." for module in sorted(missed)) or "none",
-                     " ".join(module or "." for module in sorted(idle)) or "none",
+        # Its time leaves out the integration tests of the baseline.
+        shorter = with_integration and "test" not in TOOLS[tool][1]
+        rows.append([tool, reason,
+                     "not available" if all(build.verdict == Verdict.FAILED for build, _ in made)
+                     else " ".join(module or "." for module in sorted(missed)) or "none",
+                     " ".join(module or "." for module in sorted(idle)) or "none", integration_cell(made),
                      seconds_text(first.seconds) + (f", {outcome(first)}" if failed else ""),
-                     "not available" if failed else f"{first.seconds - baseline:+.1f}"])
+                     "not available" if failed or shorter else f"{first.seconds - baseline:+.1f}"])
     return table(["Tool", "Selection", "Modules not reached", "Modules reached, no test class skipped",
-                  "First run (s, single measure)", "First-run overhead (s)"], rows)
+                  "Integration tests", "First run (s, single measure)", "First-run overhead (s)"], rows)
+
+
+def integration_of(state):
+    """The integration test classes run without selection in one state."""
+    return frozenset().union(*(build.integration for build in state.get(NONE, ())))
 
 
 def changes_table(judged, builds, exposures, forward):
@@ -715,38 +839,50 @@ def changes_table(judged, builds, exposures, forward):
                        map(seconds_text, (statistics.median(times), min(times), max(times)))),
                      seconds_text(statistics.median(selection) if selection else None, 3),
                      *levels_cells([(build, levels) for build, levels in results if levels],
-                                   exposures.get(change[1]))])
+                                   exposures.get(change[1]), integration_of(builds[change[1]]))])
     times_header = ["Build time (s, single measure)"] if forward else ["Median (s)", "Minimum (s)", "Maximum (s)"]
     return table(["Change", "Tool", "Outcome", *times_header, "Selection time (s)", "Run", "Dependent",
                   "Needlessly run", "Certain misses", "Suspected misses", "Class-level gaps", "Apart"], rows)
 
 
-def levels_cells(results, reached):
+def levels_cells(results, reached, integration=frozenset()):
     """The counts and the names of one tool's rounds, merged."""
     if not results:
         return ["not available"] * 7
 
-    def count(sizes):
+    def span(sizes):
         return "–".join(str(size) for size in sorted({min(sizes), max(sizes)}))
+
+    def count(found):
+        unit = span([len(test_classes - integration) for test_classes in found])
+        if not integration:
+            return unit
+        return f"{unit} unit, {span([len(test_classes & integration) for test_classes in found])} integration"
 
     def merged(level):
         return set().union(*(levels[level] for _, levels in results))
 
     observable = reached[-1]
-    dependent, apart = count([len(levels["dependent"]) for _, levels in results]), merged("apart")
-    return [count([len(build.ran) for build, _ in results]),
-            dependent if observable else "not observable" + (f"; seen: {dependent}" if dependent != "0" else ""),
-            count([len(levels["needless"]) for _, levels in results]) if observable else "not observable",
+    dependent, apart = count([levels["dependent"] for _, levels in results]), merged("apart")
+    return [count([build.ran for build, _ in results]),
+            dependent if observable else "not observable" + (f"; seen: {dependent}" if merged("dependent") else ""),
+            count([levels["needless"] for _, levels in results]) if observable else "not observable",
             names(merged("certain") - apart), names(merged("suspected") - apart, observable),
             names(merged("gap") - apart, observable), names(apart)]
 
 
 # Replay
 
-def replay(directory, source, reference, changes, surefire, probe_directory, arguments, environment, facts):
-    """Builds every change with every tool and writes the results as they come."""
+def replay(directory, source, reference, changes, surefire, probe_directory, arguments, environment, facts,
+           phase="test", rounds=ROUNDS, tools=tuple(TOOLS)):
+    """Builds every change with every tool and writes the results as they come; `tools` starts with NONE."""
     forward = changes[0][2] is None
-    builds, exposures, previous = {reference: {}}, {}, {}
+    builds, exposures, previous, not_run = {reference: {}}, {}, {}, set()
+    # Forward, an untimed build first fetches what the commit adds.
+    prefixes = ["untimed-", ""] if forward else [""]
+    if rounds == 1 and not forward:
+        # Only a second build shows an unstable test class.
+        prefixes = ["", "again-"]
     logs, live, recorded = directory / "logs", directory / "builds", directory / "recorded"
     logs.mkdir()
 
@@ -754,8 +890,12 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
         put(folder, commit, tool, surefire)
         log = logs / f"{step}-{folder_name(tool)}.log"
         done = builds[commit].setdefault(tool, [])
-        expected = frozenset().union(*(build.ran for build in builds[commit][NONE]))
-        done.append(build(folder, tool, arguments, environment, log, expected))
+        expected = frozenset().union(*(answerable(tool, without) for without in builds[commit][NONE]))
+        made = build(folder, tool, arguments, environment, log, expected, phase)
+        if commit == reference and tool == NONE and not done:
+            not_run.update(made.failed & made.integration)
+        done.append(made._replace(ran=made.ran - not_run, failed=made.failed - not_run,
+                                  integration=made.integration - not_run))
         print(f"{step}, {tool}: {outcome(done[-1])}, {len(done[-1].ran)} test classes, "
               f"{done[-1].seconds:.1f} s", flush=True)
         if commit == reference and tool == NONE and done[-1].verdict == Verdict.FAILED:
@@ -766,7 +906,7 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
         return probe(live / folder_name(NONE), probe_directory, environment, logs / "classes.log")[0]
 
     for step, parent in (("warm-up", directory / "warm-up"), ("first-run", live)):
-        for tool in TOOLS:
+        for tool in tools:
             folder = parent / folder_name(tool)
             clone(source, folder)
             build_commit(folder, reference, tool, step)
@@ -777,14 +917,13 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
     last, last_classes, last_trace = reference, probe_classes(), {}
     clone(source, directory / "trace")
 
-    for number in range(1, 2 if forward else ROUNDS + 1):
+    for number in range(1, 2 if forward else rounds + 1):
         for index, (_, commit, _) in enumerate(changes, 1):
             step = f"change-{index}" if forward else f"round-{number}-case-{index}"
             state = builds.setdefault(commit, {})
             if any(build.verdict == Verdict.FAILED for build in state.get(NONE, ())):
                 continue
-            # Forward, an untimed build first fetches what the commit adds.
-            for prefix in (["untimed-", ""] if forward else [""]):
+            for prefix in prefixes:
                 if not forward:
                     restore(recorded / folder_name(NONE), live / folder_name(NONE))
                 build_commit(live / folder_name(NONE), commit, NONE, prefix + step)
@@ -795,17 +934,17 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
                     classes = probe_classes()
                     if last not in last_trace:
                         last_trace = {last: trace(directory / "trace", last, surefire, probe_directory, arguments,
-                                                  environment, logs / f"trace-{last[:9]}.log")}
+                                                  environment, logs / f"trace-{last[:9]}.log", phase)}
                     exposures[commit] = exposure(last_classes, classes, changed_lines(source, last, commit),
                                                  last_trace[last], state[NONE][-1].ran)
                     previous[commit] = last
                     if forward:
                         last, last_classes = commit, classes
-                for tool in list(TOOLS)[1:]:
+                for tool in tools[1:]:
                     if not forward:
                         restore(recorded / folder_name(tool), live / folder_name(tool))
                     build_commit(live / folder_name(tool), commit, tool, step)
-            write_results(directory, facts, changes, builds, exposures, previous)
+            write_results(directory, facts, changes, builds, exposures, previous, rounds, not_run)
 
 
 # Command line
@@ -831,6 +970,9 @@ def environment_facts(version_text, java):
 def parse_arguments(arguments):
     parser = argparse.ArgumentParser(description="Compare test selection tools on replayed commits.")
     parser.add_argument("directory", type=Path, help="new or empty folder for the results, outside the checkout")
+    parser.add_argument("--project", choices=PROJECTS, help="pinned project to replay (default: commons-lang)")
+    parser.add_argument("--tool", action="append", choices=list(TOOLS)[1:],
+                        help="tool to compare, repeatable (default: all)")
     parser.add_argument("--repository", help="Git repository of the project to replay forward")
     parser.add_argument("--reference", help="commit the replay starts from")
     parser.add_argument("--branch", help="branch replayed up to its head")
@@ -840,9 +982,11 @@ def parse_arguments(arguments):
                         help="option of every build, repeatable: --maven-option=-Pname")
     options = parser.parse_args(arguments)
     options.directory = options.directory.resolve()
-    project = (options.repository, options.reference, options.branch)
-    if any(project) and not all(project):
+    forward = (options.repository, options.reference, options.branch)
+    if any(forward) and not all(forward):
         parser.error("--repository, --reference and --branch go together")
+    if options.project and options.repository:
+        parser.error("--project replays a pinned project: leave it out to replay --repository")
     if options.repository and "://" in options.repository:
         address = urlsplit(options.repository)
         if address.password or (address.username and address.scheme != "ssh"):
@@ -857,8 +1001,12 @@ def parse_arguments(arguments):
         parser.error("no JDK: name one with --jdk or JAVA_HOME")
     options.jdk = Path(options.jdk).resolve()
     options.java = java_version(options.jdk)
-    if not options.repository and options.java != 8:
-        parser.error(f"the default replay needs a JDK 8, not Java {options.java}: name one with --jdk or JAVA_HOME")
+    if not options.repository:
+        options.project = options.project or "commons-lang"
+        needed = PROJECTS[options.project].java
+        if options.java != needed:
+            parser.error(f"{options.project} needs a JDK {needed}, not Java {options.java}: "
+                         "name one with --jdk or JAVA_HOME")
     return options
 
 
@@ -867,17 +1015,26 @@ def main(arguments=None):
     directory, forward = options.directory, bool(options.repository)
     directory.mkdir(parents=True, exist_ok=True)
     source, probe_directory = directory / "source", directory / "probe"
-    repository = options.repository or LANG
+    project = None if forward else PROJECTS[options.project]
+    repository = project.repository if project else options.repository
     git(".", "clone", "-q", "--no-checkout", "--", repository, str(source))
-    if forward:
-        reference, changes = first_parent_commits(source, options.reference, options.branch)
+    if project:
+        reference, changes = project.commit, reversed_commits(source, project.commit, project.changes)
+        surefire, mirrored = options.surefire or project.surefire, project.mirrored
+        phase, rounds, project_options = project.phase, project.rounds, project.options + options.maven_option
+        repeated = "1 round, two builds without selection for each change" if rounds == 1 else f"{rounds} rounds"
+        replayed = f"reverse, {len(changes)} changes one at a time, {repeated}"
     else:
-        reference, changes = LANG_TAG, reversed_commits(source, LANG_TAG, CASES)
-    surefire = options.surefire or (None if forward else LANG_SUREFIRE)
-    project_options = ([] if forward else LANG_OPTIONS) + options.maven_option
+        reference, changes = first_parent_commits(source, options.reference, options.branch)
+        surefire, mirrored = options.surefire, ""
+        phase, rounds, project_options = "test", ROUNDS, options.maven_option
+        replayed = f"forward, {len(changes)} commits of {options.branch}"
+    tools = [tool for tool in TOOLS if tool == NONE or not options.tool or tool in options.tool]
 
     settings = directory / "settings.xml"
-    settings.write_text("<settings/>\n", encoding="utf-8")
+    settings.write_text(f"<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>{mirrored}</mirrorOf>"
+                        f"<url>{MAVEN_CENTRAL}</url></mirror></mirrors></settings>\n" if mirrored
+                        else "<settings/>\n", encoding="utf-8")
     shared = ["-B", "-ntp", "-s", str(settings), f"-Dmaven.repo.local={directory / 'repository'}"]
     environment = build_environment(options.jdk, options.java)
     version_log, probe_log = directory / "maven-version.log", directory / "probe.log"
@@ -886,20 +1043,23 @@ def main(arguments=None):
     if maven(probe_directory, probe_log, environment, *shared, "compile")[0]:
         raise SystemExit(f"the probe does not build: see {probe_log}")
 
-    facts = [("Replay", f"forward, {len(changes)} commits of {options.branch}" if forward
-              else f"reverse, {len(changes)} changes taken out one at a time, {ROUNDS} rounds"),
+    facts = [("Replay", replayed),
              ("Project", repository if repository.startswith(("https://", "ssh://"))
               else "not shown (local path or other address)"),
              ("Reference commit", reference),
              *([("Head commit", changes[-1][1])] if forward else []),
              ("Surefire", surefire or "the project's own"),
              ("Maven options", " ".join(map(without_path, project_options)) or "none"),
-             ("Tools", ", ".join(f"{tool} {version}" for tool, (*_, version) in TOOLS.items() if version)),
+             ("Maven settings", f"repository {mirrored} mirrored by {MAVEN_CENTRAL}" if mirrored else "none"),
+             *([] if forward else [("Test order", "alphabetical")]),
+             ("Incremental compilation", "the project's own, the same for every tool"),
+             ("Tools", ", ".join(f"{tool} {TOOLS[tool][-1]}" for tool in tools[1:])),
              ("Execution trace", "JaCoCo " + trace_agent(probe_directory).name.split("-")[1]),
              *environment_facts(read_log(version_log), options.java)]
     replay(directory, source, reference, changes, surefire, probe_directory,
            [*shared, "-Dmaven.test.failure.ignore=true", "-Dsurefire.runOrder=alphabetical",
-            "-Djacoco.skip=true", *project_options], environment, facts)
+            "-Dfailsafe.runOrder=alphabetical", "-Djacoco.skip=true", *project_options], environment, facts,
+           phase=phase, rounds=rounds, tools=tools)
     print(f"results: {directory / 'results.md'}")
 
 

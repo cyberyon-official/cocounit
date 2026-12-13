@@ -423,6 +423,21 @@ It takes eleven merged changes out of Commons Lang 3.8.1, one at a
 time, and keeps their tests: a tool that skips a test class that then
 fails missed it. Allow one to two hours on a quiet machine.
 
+`--project` replays another pinned project, with a JDK 21: `digiwf-core`
+or `xs2a`, two Spring projects of many modules, whose integration tests
+run too. `--tool`, which can be repeated, names the tools to compare:
+
+```sh
+python3 bench/bench.py ../bench-results --jdk /path/to/jdk21 \
+  --project digiwf-core --tool Cocounit --tool STARTS
+```
+
+With the four tools, allow four to seven hours and 20 GB of disk space
+for each of the two. An integration test class that already fails on
+your machine without selection, as without Docker, is listed as not run.
+On Windows, enable long paths first (`LongPathsEnabled`): paths in the
+copies of these projects can pass 260 characters.
+
 To replay the commits of another Maven project, from a reference
 commit to the head of a branch:
 
