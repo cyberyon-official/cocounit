@@ -136,6 +136,11 @@ run and are not listed.  A deleted or renamed test class is not
 listed under its former name, unless the module has no test class
 left.  Run Maven with `-X` to also log the list.
 
+The selection runs before `package`, so it compares a class recorded in
+a jar of the build directory with the compiled class.  A class that only
+the jar holds (e.g., of a shaded library) makes its test class
+`affected`; the test JVM then skips the test class if nothing changed.
+
 ### Database
 
 Each module has one H2 database, `cocounit.mv.db`.  It stays valid when
