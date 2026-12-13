@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 
+import java.net.URI;
 import java.net.URL;
 import java.net.URISyntaxException;
 
@@ -208,7 +209,8 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             Consumer<String> debugLog = isOn(Config.DEBUG_N) ? line -> getLog().debug("Cocounit: " + line) : line -> { };
             // Surefire runs the test JVM in basedir by default.
             nonAffectedClasses = new ArrayList<String>(
-                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses, debugLog));
+                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses,
+                    this::urlToRead, debugLog));
             // Only affected: a gone class's own file is missing.
             affectedClasses.removeIf(name -> !isInTestOutput(project, name));
 
@@ -228,6 +230,25 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
         }
         reportSelection(affectedClasses, forcedClasses, nonAffectedClasses);
         return nonAffectedClasses;
+    }
+
+    /** Before "package", a jar of the build directory is the previous build's. */
+    private String urlToRead(String recordedURL) {
+        int archiveEnd = recordedURL.indexOf("!/");
+        if (!recordedURL.startsWith("jar:file:") || archiveEnd < 0) {
+            return recordedURL;
+        }
+        try {
+            // Decoded paths: URL encoders differ, e.g. on "=".
+            File archive = new File(URI.create(recordedURL.substring("jar:".length(), archiveEnd)));
+            if (!archive.toPath().startsWith(new File(project.getBuild().getDirectory()).toPath())) {
+                return recordedURL;
+            }
+        } catch (IllegalArgumentException ex) {
+            // In doubt, never trust the jar: at worst, more tests run.
+        }
+        // No existence check: a deleted class must affect its tests.
+        return new File(project.getBuild().getOutputDirectory()).toURI() + recordedURL.substring(archiveEnd + "!/".length());
     }
 
     /**
