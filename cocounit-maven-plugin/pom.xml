@@ -131,6 +131,8 @@
           <!-- A project's own H2, which also writes an older format. -->
           <extraArtifacts>
             <extraArtifact>com.h2database:h2:2.1.214:jar</extraArtifact>
+            <!-- Surefire resolves this provider only when it runs JUnit 4. -->
+            <extraArtifact>org.apache.maven.surefire:surefire-junit4:2.22.2:jar</extraArtifact>
           </extraArtifacts>
           <goals>
             <goal>${project.groupId}:${project.artifactId}:${project.version}:help</goal>

@@ -19,6 +19,7 @@ package pro.cyberyon.cocounit.util;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileInputStream;
@@ -106,47 +107,18 @@ public class FileUtil {
     }
 
     /**
-     * Closes reader (if not null) and ignores any exception that happened
-     * during invocation of close method. This method should only be used in
-     * finally blocks when streams are closed and there is nothing to be done if
-     * exception is thrown at that point.
+     * Closes the resource, if any, and ignores a failure.
      */
-    public static void closeAndIgnoreExceptions(Reader reader) {
+    public static void closeAndIgnoreExceptions(Closeable closeable) {
         try {
-            if (reader != null) {
-                reader.close();
+            if (closeable != null) {
+                closeable.close();
             }
         } catch (IOException e) {
             // Nothing.
         }
     }
 
-    /**
-     * Closes input stream and ignores any exception that happened while closing
-     * the stream. This method should only be used in finally blocks when
-     * streams are closed and there is nothing to be done if exception is thrown
-     * at that point.
-     */
-    public static void closeAndIgnoreExceptions(InputStream inputStream) {
-        try {
-            if (inputStream != null) {
-                inputStream.close();
-            }
-        } catch (IOException e) {
-            // Nothing.
-        }
-    }
-
-    public static void closeAndIgnoreExceptions(OutputStream outputStream) {
-        try {
-            if (outputStream != null) {
-                outputStream.close();
-            }
-        } catch (IOException e) {
-            // Nothing.
-        }
-    }
-    
     /**
      * Returns them when the resources (described with the given external form)
      * is last modified. If any error happens, the resulting value is 0.
@@ -167,23 +139,6 @@ public class FileUtil {
             closeAndIgnoreExceptions(is);
         }
         return lastModified;
-    }
-    
-    /**
-     * Load bytes from the given url.
-     * 
-     * @param url
-     *            Local of the file to load.
-     * @return Bytes loaded from the given url.
-     */
-    public static byte[] loadBytes(URL url) {
-        byte[] bytes = null;
-        try {
-            bytes = loadBytes(url.openStream());
-        } catch (IOException ex) {
-            // ex.printStackTrace();
-        }
-        return bytes;
     }
     
     public static byte[] loadBytes(URL url, Checksum cksum) {

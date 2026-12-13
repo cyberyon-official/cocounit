@@ -312,13 +312,17 @@ public final class DependencyAnalyzer {
      * returns true; false otherwise.
      */
     private boolean hasHashChanged(Set<RegData> regData) {
-        for (RegData el : regData) {
-            if (!mHasher.hashURL(el.getURLExternalForm()).equals(el.getHash())) {
-                Log.d("CHANGED", el.getURLExternalForm());
-                return true;
+        try {
+            for (RegData el : regData) {
+                if (!mHasher.hashURL(el.getURLExternalForm()).equals(el.getHash())) {
+                    Log.d("CHANGED", el.getURLExternalForm());
+                    return true;
+                }
             }
+            return false;
+        } finally {
+            mHasher.closeJars();
         }
-        return false;
     }
 
     @Research

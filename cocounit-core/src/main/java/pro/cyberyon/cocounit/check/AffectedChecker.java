@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.Names;
@@ -73,8 +74,8 @@ public class AffectedChecker {
         Properties options = Config.unpackOptions(args.length > 3 ? args[3] : null);
 
         List<String> nonAffectedClasses = findNonAffectedClasses(new File(coverageDirName), options, allClasses,
-                affectedClasses, line -> { });
-        
+                affectedClasses, UnaryOperator.identity(), line -> { });
+
         // Print non affected classes.
         printNonAffectedClasses(allClasses, affectedClasses, nonAffectedClasses, mode);
     }
@@ -90,7 +91,8 @@ public class AffectedChecker {
      * @return List of non-affected test classes.
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options) {
-        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>(), line -> { });
+        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>(), UnaryOperator.identity(),
+                line -> { });
     }
 
     /**
@@ -105,16 +107,18 @@ public class AffectedChecker {
      * @param affectedClasses
      *            Receives the (binary) names of the affected test
      *            classes that have collected dependencies
+     * @param urlToRead
+     *            Maps a recorded URL to the URL to checksum now
      * @param debugLog
      *            Receives the count and time of the computed checksums
      * @return List of non-affected test classes (in the format of the
      *         excludes of Ant and Maven, e.g., p/ATest.java).
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options,
-            Set<String> affectedClasses, Consumer<String> debugLog) {
+            Set<String> affectedClasses, UnaryOperator<String> urlToRead, Consumer<String> debugLog) {
         Properties props = Config.unpackOptions(options);
         return formatNonAffectedClassesForAntAndMaven(findNonAffectedClasses(loadRootDir(workingDirectory, props),
-                props, new HashSet<String>(), affectedClasses, debugLog));
+                props, new HashSet<String>(), affectedClasses, urlToRead, debugLog));
     }
 
     /**
@@ -151,7 +155,7 @@ public class AffectedChecker {
     }
 
     private static List<String> findNonAffectedClasses(File rootDir, Properties options, Set<String> allClasses,
-            Set<String> affectedClasses, Consumer<String> debugLog) {
+            Set<String> affectedClasses, UnaryOperator<String> urlToRead, Consumer<String> debugLog) {
         Storer storer = new Storer(rootDir);
         DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(options), storer);
 
@@ -160,7 +164,11 @@ public class AffectedChecker {
         Map<String, Set<RegData>> dependencies = storer.loadClassDependencies();
         for (String className : testClasses) {
             allClasses.add(className);
-            if (analyzer.isAffected(dependencies.get(className))) {
+            Set<RegData> toRead = new HashSet<RegData>();
+            for (RegData recorded : dependencies.getOrDefault(className, Collections.emptySet())) {
+                toRead.add(new RegData(urlToRead.apply(recorded.getURLExternalForm()), recorded.getHash()));
+            }
+            if (analyzer.isAffected(toRead)) {
                 affectedClasses.add(className);
             }
         }

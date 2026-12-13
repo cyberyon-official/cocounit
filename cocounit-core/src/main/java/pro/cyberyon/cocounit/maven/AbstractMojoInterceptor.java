@@ -21,6 +21,7 @@ import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.List;
 
@@ -54,13 +55,24 @@ public abstract class AbstractMojoInterceptor {
         return name + "." + basedir;
     }
 
+    /** Returns the start of the agent's argument, before its options. */
+    public static String javaAgentArgument(URL agentJarURL, Config.AgentMode junitMode, String surefireVersion)
+            throws URISyntaxException {
+        String path = new File(agentJarURL.toURI().getSchemeSpecificPart()).getAbsolutePath();
+        // Old Surefire: quoted fails the build, unquoted drops the argLine.
+        boolean breaksShell = File.separatorChar == '/' && path.contains("'")
+                && surefireVersion != null && surefireVersion.matches("2\\..*|3\\.0\\.0-M[1-5]");
+        // Only the path is quoted: xargs may hold quotes.
+        return "-javaagent:" + (breaksShell ? path : "\"" + path + "\"") + "=mode=" + junitMode + ",";
+    }
+
     // UPDATES
 
     protected static String makeArgLine(Object mojo, Config.AgentMode junitMode, String currentArgLine)
             throws Exception {
         URL agentJarURL = Types.extractJarURL(CocounitAgent.class);
-        String agentAbsolutePath = new File(agentJarURL.toURI().getSchemeSpecificPart()).getAbsolutePath();
-        String more = "-javaagent:" + agentAbsolutePath + "=mode=" + junitMode + ",";
+        String surefireVersion = mojo.getClass().getPackage().getImplementationVersion();
+        String more = javaAgentArgument(agentJarURL, junitMode, surefireVersion);
 
         // Get argLine as prepared by Cocounit plugin.
         String cocounitArgLine = System.getProperty(
