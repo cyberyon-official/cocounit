@@ -1,6 +1,7 @@
 // Shared by every verify.groovy: evaluate(new File(itDirectory, 'steps.groovy')).
 // No `def` below: the caller's binding receives each closure and constant.
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.regex.Pattern
 
 JAVA_MAJOR = Integer.parseInt(System.getProperty('java.specification.version').replaceFirst('^1\\.', ''))
@@ -11,13 +12,17 @@ TESTS_RUN_LINE = Pattern.compile('.*Tests run: (\\d+), Failures: \\d+, Errors: \
 
 stepCount = 0
 
-sample = { String name ->
-    def source = new File(itDirectory, "samples/$name").toPath()
-    def target = new File(basedir, name).toPath()
+copyDirectory = { Path source, Path target ->
+    Files.createDirectories(target.parent)
     Files.walk(source).withCloseable { paths ->
         paths.forEach { path -> Files.copy(path, target.resolve(source.relativize(path).toString())) }
     }
-    target.toFile()
+}
+
+sample = { String name ->
+    def target = new File(basedir, name)
+    copyDirectory(new File(itDirectory, "samples/$name").toPath(), target.toPath())
+    target
 }
 
 // A null `tests` checks no count.
