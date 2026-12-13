@@ -337,7 +337,9 @@ running.
   links no test classes.  Storing into a static array, a `java.util`
   collection or atomic links like a static field write when the same
   method reads the static field and stores into it; a store through a
-  getter, a helper or a method reference links nothing.  Setting a
+  getter, a helper or a method reference links nothing.  An empty
+  `static final` array links nothing, since nothing can be stored in
+  it, unless it is read through a class that inherits it.  Setting a
   static field through `java.lang.reflect.Field` links too.  A class
   loaded from a jar (a library, or a sibling module packaged as a jar)
   is never linked this way, and its objects are not followed.

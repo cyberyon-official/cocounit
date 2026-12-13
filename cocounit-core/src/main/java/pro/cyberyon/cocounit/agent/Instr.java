@@ -44,12 +44,15 @@ public final class Instr {
     public static final String STRING_CLASS_DESC = "(Ljava/lang/String;)Ljava/lang/Class;";
     public static final String CLASS_V_DESC = "(Ljava/lang/Class;)V";
     public static final String CLASS_I_V_DESC = "(Ljava/lang/Class;I)V";
+    public static final String CLASS_I_STRING_V_DESC = "(Ljava/lang/Class;ILjava/lang/String;)V";
+    public static final String CLASS_STRING_V_DESC = "(Ljava/lang/Class;Ljava/lang/String;)V";
     public static final String FIELD_V_DESC = "(Ljava/lang/reflect/Field;)V";
     public static final String I_V_DESC = "(I)V";
     public static final String STRING_V_DESC = "(Ljava/lang/String;)V";
     public static final String OBJECT_V_DESC = "(Ljava/lang/Object;)V";
     public static final String OBJECT_I_V_DESC = "(Ljava/lang/Object;I)V";
     public static final String OBJECT_CLASS_V_DESC = "(Ljava/lang/Object;Ljava/lang/Class;)V";
+    public static final String OBJECT_CLASS_STRING_V_DESC = "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)V";
     public static final String OBJECT_THREAD_V_DESC = "(Ljava/lang/Object;Ljava/lang/Thread;)V";
     public static final String AZ_I_CLASS_V_DESC = "([ZILjava/lang/Class;)V";
     public static final String AZ_I_OBJECT_V_DESC = "([ZILjava/lang/Object;)V";
@@ -79,6 +82,7 @@ public final class Instr {
     public static final String COVERAGE_MONITOR_WRITTEN_MNAME = "written";
     public static final String COVERAGE_MONITOR_WRITTEN_HIERARCHY_MNAME = "writtenHierarchy";
     public static final String COVERAGE_MONITOR_WRITTEN_INSTRUMENTATION_MNAME = "writtenInstrumentation";
+    public static final String COVERAGE_MONITOR_INITIALIZED_MNAME = "initialized";
     public static final String COVERAGE_MONITOR_STORED_MNAME = "stored";
     public static final String COVERAGE_MONITOR_STORED_FIELD_MNAME = "storedField";
 
