@@ -15,3 +15,11 @@ static List, a static AtomicInteger and static fields set through
 Field. One owner class and one reader per way. UnrelatedTest uses
 only a static array BTest reads and a class whose instance field BTest
 sets through Field.
+
+src/test/empty: BTest stores D.v() beside the empty static final array
+of Codes in three ways, into a filled array beside an empty one, and
+into an array that replaces an empty one in a non-final field. The last
+two have one reader each. UnrelatedTest uses another method of Codes
+only. Announced prints a line if its class is initialized, which no
+test does. With -DforkCount=2, AHoldTest keeps its JVM until
+UnrelatedTest ran, so the other JVM runs all the others.
