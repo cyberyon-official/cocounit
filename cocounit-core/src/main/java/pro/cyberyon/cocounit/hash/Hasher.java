@@ -19,9 +19,13 @@ package pro.cyberyon.cocounit.hash;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.JarURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.URLConnection;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -33,9 +37,11 @@ import java.util.Set;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarFile;
 import java.util.zip.Adler32;
 import java.util.zip.CRC32;
 import java.util.zip.Checksum;
+import java.util.zip.ZipEntry;
 
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.util.FileUtil;
@@ -51,6 +57,9 @@ public class Hasher {
     
     /** Cache: file->hash */
     private final Map<String, String> path2Hash;
+
+    /** Open jars: jar URL->jar. Reopening them for each read is several times slower. */
+    private final Map<String, JarFile> mOpenJars;
 
     /** Instance of CRC32; not null if used */
     private final CRC32 mCRC32;
@@ -73,6 +82,7 @@ public class Hasher {
      */
     public Hasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions) {
         this.path2Hash = new HashMap<String, String>();
+        this.mOpenJars = new HashMap<String, JarFile>();
         this.mCRC32 = algorithm.equals(Algorithm.CRC32) ? new CRC32() : null;
         this.mIsSemanticHashing = isSemanticHashing;
         this.mTrackedExtensions = trackedExtensions;
@@ -203,7 +213,17 @@ public class Hasher {
         return "checksums computed: " + mComputedChecksums + " in "
                 + TimeUnit.NANOSECONDS.toMillis(mChecksumNanos) + " ms";
     }
-    
+
+    /**
+     * Closes the jars hashing opened, once a check ends.
+     */
+    public synchronized void closeJars() {
+        for (JarFile jar : mOpenJars.values()) {
+            FileUtil.closeAndIgnoreExceptions(jar);
+        }
+        mOpenJars.clear();
+    }
+
     /**
      * Set of supported algorithms.
      */
@@ -236,23 +256,51 @@ public class Hasher {
             return hash;
         }
 
+        byte[] bytes;
+        try {
+            bytes = FileUtil.loadBytes(openStream(url));
+        } catch (IOException e) {
+            return ERR_HASH;
+        }
         if (mIsSemanticHashing) {
-            byte[] bytes = FileUtil.loadBytes(url);
-            if (bytes == null) return ERR_HASH;
             // Remove debug info from classfiles.
             bytes = BytecodeCleaner.removeDebugInfo(bytes);
             hash = hashByteArray(bytes);
         } else {
             // http://www.oracle.com/technetwork/articles/java/compress-1565076.html
             Checksum cksum = new Adler32();
-            byte[] bytes = FileUtil.loadBytes(url, cksum);
-            if (bytes == null) return ERR_HASH;
+            cksum.update(bytes, 0, bytes.length);
             hash = Long.toString(cksum.getValue());
         }
         // Dependencies recorded with other extensions become stale.
         hash = mTrackedExtensions + hash;
         path2Hash.put(externalForm, hash);
         return hash;
+    }
+
+    private InputStream openStream(URL url) throws IOException {
+        URLConnection connection = url.openConnection();
+        if (!(connection instanceof JarURLConnection)) {
+            return connection.getInputStream();
+        }
+        JarURLConnection jarConnection = (JarURLConnection) connection;
+        String entryName = jarConnection.getEntryName();
+        if (entryName == null) {
+            throw new FileNotFoundException(url.toExternalForm());
+        }
+        String jarURL = jarConnection.getJarFileURL().toExternalForm();
+        JarFile jar = mOpenJars.get(jarURL);
+        if (jar == null) {
+            // Java's shared cache keeps jars open until the JVM ends.
+            jarConnection.setUseCaches(false);
+            jar = jarConnection.getJarFile();
+            mOpenJars.put(jarURL, jar);
+        }
+        ZipEntry entry = jar.getEntry(entryName);
+        if (entry == null) {
+            throw new FileNotFoundException(url.toExternalForm());
+        }
+        return jar.getInputStream(entry);
     }
 
     /**
