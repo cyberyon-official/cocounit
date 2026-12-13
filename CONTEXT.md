@@ -73,7 +73,11 @@ The experimental option (`methodselection`) that, inside an affected JUnit 5+ te
 A setting of the Maven plugin, also settable as a Maven property. With the options in `xargs`, which override it, it is the only configuration.
 
 **Reverse replay**:
-The bench's default: from a pinned commit, one merged change at a time is taken out of the main code while its tests stay. Every case starts from the state each tool recorded at that commit.
+The bench's mode for its pinned projects: from a pinned commit, one change at a time is replayed while the tests stay. A merged change is taken out of the main code; a prepared change is put in. Every case starts from the state each tool recorded at that commit.
+
+**Prepared change**:
+A small patch written for the bench that breaks an existing test class, where no merged change of that kind is usable.
+_Avoid_: mutation, synthetic change
 
 **Forward replay**:
 The bench's other mode: each first-parent commit of a branch after a reference commit is built in turn, and each tool keeps its state from one commit to the next.
@@ -94,6 +98,10 @@ In the bench, a test class that a tool runs and that is not a dependent test cla
 
 **Certain miss**:
 A test class that fails without selection and that the tool did not run.
+
+**Not run**:
+In the bench, an integration test class that fails without selection at the pinned commit on this machine, whatever the cause. It counts as neither missed, passed nor failed.
+_Avoid_: skipped, excluded
 
 **Suspected miss**:
 A test class the tool did not run although it goes through changed lines, or is itself new or changed. A person reads it: test order or a cache can explain it.
