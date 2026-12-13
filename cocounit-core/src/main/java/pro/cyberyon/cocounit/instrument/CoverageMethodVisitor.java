@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import pro.cyberyon.cocounit.Names;
@@ -73,8 +74,8 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** Declared fields: name to access modifiers */
     private final Map<String, Integer> mDeclaredFields;
 
-    /** Methods (name and descriptor) that may compute a static value */
-    private final Set<String> mComputingMethods;
+    /** Computing methods (name and descriptor) to the fields they write */
+    private final Map<String, Set<String>> mComputingMethods;
 
     /** Probe id of the surrounded method */
     private int mComputingProbeId;
@@ -124,7 +125,8 @@ public final class CoverageMethodVisitor extends MethodVisitor {
      */
     public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
             String methodName, String methodDesc, MethodVisitor mv, int classVersion,
-            Map<String, Integer> declaredFields, Set<String> computingMethods, boolean isFromDirectory) {
+            Map<String, Integer> declaredFields, Map<String, Set<String>> computingMethods,
+            boolean isFromDirectory) {
         super(Instr.ASM_API_VERSION, mv);
         this.mDeclaredFields = declaredFields;
         this.mComputingMethods = computingMethods;
@@ -162,8 +164,11 @@ public final class CoverageMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitCode() {
-        if (isStaticBlock() || (!isNonPrivateInit() && mComputingMethods.contains(mMethodName + mMethodDesc))) {
-            insertStartInvocation();
+        Set<String> writtenFields = mComputingMethods.get(mMethodName + mMethodDesc);
+        if (isStaticBlock()) {
+            insertStartInvocation(null);
+        } else if (!isNonPrivateInit() && writtenFields != null) {
+            insertStartInvocation(writtenFields);
         }
         if (isNonPrivateStaticMethod() || isNonPrivateInit() || isStaticBlock()) {
             insertTInvocation0(mClassName, mClassProbeId);
@@ -183,7 +188,8 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         if (owner.equals("java/lang/reflect/Field") && name.startsWith("set")
                 && !name.equals("setAccessible")) {
             insertStoredFieldInvocation(desc);
-            registerConstructorWithArguments();
+            // No array has this name: the constructor always links.
+            registerConstructorWithArguments("");
         }
         if (opcode == Opcodes.INVOKEINTERFACE) {
             // Instrument invocation to interface (to ensure that we collect
@@ -214,14 +220,16 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         if (opcode == Opcodes.INVOKESPECIAL && name.equals("<init>") && hasConstructorWindow()
                 && mComputingStart == null) {
             if (mPendingNews == 0) {
-                if (mComputingMethods.contains(mMethodName + mMethodDesc)) {
+                Set<String> writtenFields = mComputingMethods.get(mMethodName + mMethodDesc);
+                if (writtenFields != null) {
                     // The window would hide the caller's arguments.
                     mv.visitLdcInsn(Type.getObjectType(mClassName));
+                    mv.visitLdcInsn(String.join(";", writtenFields));
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                            Instr.COVERAGE_MONITOR_WRITTEN_MNAME, Instr.CLASS_V_DESC, false);
+                            Instr.COVERAGE_MONITOR_WRITTEN_MNAME, Instr.CLASS_STRING_V_DESC, false);
                 }
                 // The verifier refuses a handler over super(...).
-                insertStartInvocation();
+                insertStartInvocation(null);
             } else {
                 mPendingNews--;
             }
@@ -235,6 +243,14 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         boolean isCounter = field.equals(mCounterField) && mCounterConstants == 0;
         mCounterField = opcode == Opcodes.GETSTATIC && (desc.equals("I") || desc.equals("J")) ? field : null;
         mCounterConstants = 0;
+        if (opcode == Opcodes.PUTSTATIC && desc.startsWith("[") && isDeclaredField(owner, name)
+                && (mDeclaredFields.get(name) & Opcodes.ACC_FINAL) != 0) {
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitLdcInsn(Type.getObjectType(owner));
+            mv.visitLdcInsn(name);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
+                    Instr.COVERAGE_MONITOR_INITIALIZED_MNAME, Instr.OBJECT_CLASS_STRING_V_DESC, false);
+        }
         if (opcode == Opcodes.PUTSTATIC && !isCounter) {
             insertWrittenInvocation(owner, name, desc);
         } else if (opcode == Opcodes.GETSTATIC) {
@@ -379,12 +395,16 @@ public final class CoverageMethodVisitor extends MethodVisitor {
                 Instr.COVERAGE_MONITOR_FIELD_MNAME, Instr.OBJECT_I_V_DESC, false);
     }
 
-    private void insertStartInvocation() {
+    /** Null fields: the window opens whatever the method writes. */
+    private void insertStartInvocation(Set<String> writtenFields) {
         mComputingProbeId = mProbeCounter.incrementAndGet();
         mv.visitLdcInsn(Type.getObjectType(mClassName));
         loadProbeValue(mComputingProbeId);
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                Instr.COVERAGE_MONITOR_START_MNAME, Instr.CLASS_I_V_DESC, false);
+        if (writtenFields != null) {
+            mv.visitLdcInsn(String.join(";", writtenFields));
+        }
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM, Instr.COVERAGE_MONITOR_START_MNAME,
+                writtenFields == null ? Instr.CLASS_I_V_DESC : Instr.CLASS_I_STRING_V_DESC, false);
         mComputingStart = new Label();
         // Classes seen before must be touched again inside.
         visitLabel(mComputingStart);
@@ -419,8 +439,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         for (Map.Entry<String, String> field : mHolderFields) {
             if (registerLinkingWrite(field.getKey(), field.getValue())) {
                 mv.visitLdcInsn(Type.getObjectType(field.getKey()));
+                mv.visitLdcInsn(field.getValue());
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
-                        Instr.COVERAGE_MONITOR_STORED_MNAME, Instr.CLASS_V_DESC, false);
+                        Instr.COVERAGE_MONITOR_STORED_MNAME, Instr.CLASS_STRING_V_DESC, false);
             }
         }
     }
@@ -450,9 +471,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
                 return false;
             }
             if ((mAccess & Opcodes.ACC_STATIC) != 0 && mMethodDesc.startsWith("()")) {
-                mComputingMethods.add(mMethodName + mMethodDesc);
+                registerWrittenField(name);
             }
-            registerConstructorWithArguments();
+            registerConstructorWithArguments(name);
         }
         return true;
     }
@@ -575,10 +596,20 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     }
 
     /** Its window would hide its arguments from a static write. */
-    private void registerConstructorWithArguments() {
+    private void registerConstructorWithArguments(String field) {
         if (hasConstructorWindow() && !mMethodDesc.startsWith("()")) {
-            mComputingMethods.add(mMethodName + mMethodDesc);
+            registerWrittenField(field);
         }
+    }
+
+    private void registerWrittenField(String field) {
+        String method = mMethodName + mMethodDesc;
+        Set<String> fields = mComputingMethods.get(method);
+        if (fields == null) {
+            fields = new TreeSet<String>();
+            mComputingMethods.put(method, fields);
+        }
+        fields.add(field);
     }
 
     /**

@@ -19,6 +19,7 @@ package pro.cyberyon.cocounit.monitor;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
@@ -36,6 +37,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
@@ -129,6 +131,27 @@ public final class CoverageMonitor {
 
     /** Classes written since the last new URL */
     private static final Set<Class<?>> sWrittenClasses = ConcurrentHashMap.newKeySet();
+
+    /** Loader to class name to its static final arrays */
+    private static final Map<ClassLoader, Map<String, Set<String>>> sArrayConstants =
+            Collections.synchronizedMap(new WeakHashMap<ClassLoader, Map<String, Set<String>>>());
+
+    /** Class to its static final arrays: true while empty */
+    private static final ClassValue<Map<String, Boolean>> sIsEmptyArray = new ClassValue<Map<String, Boolean>>() {
+        @Override
+        protected Map<String, Boolean> computeValue(Class<?> clz) {
+            Map<String, Boolean> isEmptyArray = new ConcurrentHashMap<String, Boolean>();
+            Map<String, Set<String>> classes = sArrayConstants.get(clz.getClassLoader());
+            Set<String> fields = classes == null ? null : classes.get(clz.getName());
+            if (fields != null) {
+                for (String field : fields) {
+                    // No probe spoke for it: nobody has read it yet.
+                    isEmptyArray.put(field, true);
+                }
+            }
+            return isEmptyArray;
+        }
+    };
 
     // FRAMEWORK AND RUNTIME
 
@@ -411,10 +434,63 @@ public final class CoverageMonitor {
         }
     }
 
+    /** Declares the static final arrays of a newly instrumented class. */
+    public static void addArrayConstants(ClassLoader loader, String className, Set<String> fields) {
+        if (!fields.isEmpty()) {
+            sArrayConstants.putIfAbsent(loader, new ConcurrentHashMap<String, Set<String>>());
+            sArrayConstants.get(loader).put(className, fields);
+        }
+    }
+
+    /** Write of an array to a static final field. */
+    public static void initialized(Object array, Class<?> clz, String field) {
+        Map<String, Boolean> isEmptyArray = sIsEmptyArray.get(clz);
+        if (array == null || Array.getLength(array) == 0) {
+            // Once filled, a field links for good.
+            isEmptyArray.putIfAbsent(field, true);
+        } else {
+            isEmptyArray.put(field, false);
+        }
+    }
+
+    /** Store into a static container, unless an empty array. */
+    public static void stored(Class<?> clz, String field) {
+        if (!Boolean.TRUE.equals(sIsEmptyArray.get(clz).get(field))) {
+            stored(clz);
+        }
+    }
+
+    /** Write to static fields, unless all hold empty arrays. */
+    public static void written(Class<?> clz, String fields) {
+        if (!areEmptyArrays(clz, fields)) {
+            written(clz);
+        }
+    }
+
+    /** Start of a method that writes the given static fields. */
+    public static void startComputing(Class<?> clz, int probeId, String fields) {
+        if (!sStartedIds.contains(probeId) && !areEmptyArrays(clz, fields)) {
+            startComputing(clz, probeId);
+        }
+    }
+
+    private static boolean areEmptyArrays(Class<?> clz, String fields) {
+        Map<String, Boolean> isEmptyArray = sIsEmptyArray.get(clz);
+        // -1 keeps the empty name of a reflective store.
+        for (String field : fields.split(";", -1)) {
+            if (!Boolean.TRUE.equals(isEmptyArray.get(field))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** Store through reflection; only a static field links. */
     public static void storedField(Field field) {
         // A null field throws from the reflective call itself.
         if (field != null && Modifier.isStatic(field.getModifiers())) {
+            // Until Java 12, reflection may replace static final arrays.
+            sIsEmptyArray.get(field.getDeclaringClass()).put(field.getName(), false);
             stored(field.getDeclaringClass());
         }
     }

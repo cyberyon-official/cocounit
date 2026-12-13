@@ -18,6 +18,7 @@
 package pro.cyberyon.cocounit.instrument;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -93,8 +94,11 @@ public class CoverageClassVisitor extends ClassVisitor {
     /** Declared fields: name to access modifiers */
     private final Map<String, Integer> mDeclaredFields = new HashMap<String, Integer>();
 
-    /** Methods (name and descriptor) that may compute a static value */
-    private final Set<String> mComputingMethods;
+    /** Declared static final arrays */
+    private final Set<String> mArrayConstants = new HashSet<String>();
+
+    /** Computing methods (name and descriptor) to the fields they write */
+    private final Map<String, Set<String>> mComputingMethods;
 
     /** False for a class loaded from a jar */
     private final boolean mIsFromDirectory;
@@ -109,7 +113,7 @@ public class CoverageClassVisitor extends ClassVisitor {
      * @param computingMethods
      *            Methods to surround; the visit adds the ones it finds
      */
-    public CoverageClassVisitor(String className, ClassVisitor cv, Set<String> computingMethods,
+    public CoverageClassVisitor(String className, ClassVisitor cv, Map<String, Set<String>> computingMethods,
             boolean isFromDirectory) {
         super(Instr.ASM_API_VERSION, cv);
         this.mComputingMethods = computingMethods;
@@ -141,7 +145,14 @@ public class CoverageClassVisitor extends ClassVisitor {
     @Override
     public FieldVisitor visitField(int access, String name, String desc, String signature, Object value) {
         // Fields are visited before methods.
-        mDeclaredFields.put(name, access);
+        int constantAccess = Opcodes.ACC_STATIC | Opcodes.ACC_FINAL;
+        if (mDeclaredFields.put(name, access) != null) {
+            // Obfuscators reuse names: without flags, the field always links.
+            mDeclaredFields.put(name, 0);
+            mArrayConstants.remove(name);
+        } else if (desc.startsWith("[") && (access & constantAccess) == constantAccess) {
+            mArrayConstants.add(name);
+        }
         return super.visitField(access, name, desc, signature, value);
     }
 
@@ -192,6 +203,11 @@ public class CoverageClassVisitor extends ClassVisitor {
      */
     public boolean isInstrumented() {
         return isModifiable && (mVersion <= MAX_SUPPORTED_JAVA_VERSION || mVersion >= MIN_OLD_JAVA_VERSION);
+    }
+
+    /** Returns the static final arrays that the visited class declares. */
+    public Set<String> getArrayConstants() {
+        return mArrayConstants;
     }
 
     /**

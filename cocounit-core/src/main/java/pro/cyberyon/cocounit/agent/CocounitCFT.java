@@ -34,7 +34,8 @@ import pro.cyberyon.cocounit.research.Research;
 import pro.cyberyon.cocounit.util.FileUtil;
 import pro.cyberyon.cocounit.util.Types;
 
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.io.File;
@@ -131,7 +132,7 @@ public final class CocounitCFT implements ClassFileTransformer {
         // this argument seems not necessary.
         ClassWriter classWriter = new ClassWriter(classReader,
         /* ClassWriter.COMPUTE_FRAMES | */ClassWriter.COMPUTE_MAXS);
-        Set<String> computingMethods = new HashSet<String>();
+        Map<String, Set<String>> computingMethods = new HashMap<String, Set<String>>();
         CoverageClassVisitor visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined,
                 isFromDirectory, computingMethods);
         // NOTE: cannot skip debug as some tests depend on these info.
@@ -151,6 +152,11 @@ public final class CocounitCFT implements ClassFileTransformer {
             byte[] modifiedClassfileBuffer = classWriter.toByteArray();
             storeInstrumentedClassfile(loader, className, storageResult, classfileBuffer, modifiedClassfileBuffer);
             classfileBuffer = modifiedClassfileBuffer;
+            // Last: a failure above leaves the class without probes.
+            // A redefined class may be initialized already.
+            if (!isBeingRedefined && visitor.isInstrumented()) {
+                CoverageMonitor.addArrayConstants(loader, className.replace('/', '.'), visitor.getArrayConstants());
+            }
         }
         return classfileBuffer;
     }
@@ -263,7 +269,7 @@ public final class CocounitCFT implements ClassFileTransformer {
      * options.
      */
     private CoverageClassVisitor createCoverageClassVisitor(String className, ClassWriter cv, boolean isRedefined,
-            boolean isFromDirectory, Set<String> computingMethods) {
+            boolean isFromDirectory, Map<String, Set<String>> computingMethods) {
         // We cannot change classfiles if class is being redefined.
         return new CoverageClassVisitor(className, cv, computingMethods, isFromDirectory);
     }
