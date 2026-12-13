@@ -72,6 +72,44 @@ The experimental option (`methodselection`) that, inside an affected JUnit 5+ te
 **Plugin parameter**:
 A setting of the Maven plugin, also settable as a Maven property. With the options in `xargs`, which override it, it is the only configuration.
 
+**Reverse replay**:
+The bench's default: from a pinned commit, one merged change at a time is taken out of the main code while its tests stay. Every case starts from the state each tool recorded at that commit.
+
+**Forward replay**:
+The bench's other mode: each first-parent commit of a branch after a reference commit is built in turn, and each tool keeps its state from one commit to the next.
+
+**Build without selection**:
+A build with none of the compared tools, where every test class runs: the reference of the bench.
+_Avoid_: baseline, full build
+
+**Execution trace**:
+The lines each test class goes through, recorded by the bench in a separate build with one JVM per test class and no compared tool.
+_Avoid_: coverage
+
+**Dependent test class**:
+In the bench, a test class the execution trace sees in a changed source file, or one that is itself new or changed.
+
+**Needlessly run**:
+In the bench, a test class that a tool runs and that is not a dependent test class.
+
+**Certain miss**:
+A test class that fails without selection and that the tool did not run.
+
+**Suspected miss**:
+A test class the tool did not run although it goes through changed lines, or is itself new or changed. A person reads it: test order or a cache can explain it.
+
+**Class-level gap**:
+A test class the tool did not run and that goes through a changed class, but not through its changed lines. Information, not a miss.
+
+**Not observable**:
+Said of a change the execution trace cannot see, such as added code, a resource or a library version, or of any change when the trace itself failed.
+
+**Selection time**:
+The time a tool itself logs for finding the affected test classes. Cocounit's checksum time is not one.
+
+**Periodic full run**:
+A build where OpenClover runs every test class on purpose, after a number of optimized builds.
+
 ## Relationships
 
 - A module has one **database**, which links each **test class** to its **dependencies**, each with a **checksum**.
