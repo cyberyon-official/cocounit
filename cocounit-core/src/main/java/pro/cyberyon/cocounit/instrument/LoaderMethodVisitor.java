@@ -39,11 +39,15 @@ import pro.cyberyon.cocounit.monitor.LoaderMonitor;
  */
 public class LoaderMethodVisitor extends MethodVisitor {
 
+    /** Version of the class file being visited */
+    private final int mClassVersion;
+
     /**
      * Constructor.
      */
-    public LoaderMethodVisitor(MethodVisitor mv) {
+    public LoaderMethodVisitor(MethodVisitor mv, int classVersion) {
         super(Instr.ASM_API_VERSION, mv);
+        this.mClassVersion = classVersion;
     }
 
     @Override
@@ -65,7 +69,9 @@ public class LoaderMethodVisitor extends MethodVisitor {
         mv.visitLabel(l0);
         // Java 7/8 have strict policy about frames. Without the following Java
         // would report: "java.lang.VerifyError: Expecting a stackmap frame at
-        // branch target".
-        mv.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        // branch target". ASM refuses this frame in older classes.
+        if (mClassVersion >= Opcodes.V1_6) {
+            mv.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        }
     }
 }
