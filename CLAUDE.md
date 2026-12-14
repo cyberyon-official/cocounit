@@ -14,6 +14,7 @@ place, and this file stays under 5 kB (guard `claude_md_ceiling`).
 | Before any review finding | `docs/review-checklist.md` |
 | Writing or changing a test | `docs/testing.md` |
 | Running the app, doing QA | `.claude/skills/verify/SKILL.md` |
+| Running the bench, comparing tools | `.claude/skills/benchmark/SKILL.md` |
 
 ## Verify
 
