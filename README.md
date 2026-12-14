@@ -459,9 +459,47 @@ python3 bench/bench.py ../bench-results --jdk /path/to/jdk \
 ```
 
 `--jdk` defaults to `JAVA_HOME`, `--surefire` to the project's own
-version, and `--maven-option` can be repeated. Each commit takes one
-build per tool and up to three more. The replayed project runs its own
+version, and `--maven-option` can be repeated. In each round, each commit
+takes one build per tool and two without selection; the first round adds
+up to one for the execution trace. The replayed project runs its own
 build with your rights: replay only projects you would build yourself.
+
+To use a company mirror, add
+`--maven-option=--global-settings=/full/path/settings.xml`, which Maven
+also reads to find Cocounit and what the bench itself needs.
+
+`--rounds` sets how many times every change is built with every tool. The
+default is 3 for Commons Lang and 1 for every other replay. Each round
+starts from the state each tool recorded at the reference commit, and the
+result gives the median, minimum and maximum times. Each added round
+costs about as many builds of the changes as the first. From two rounds
+on, a replay of your own commits also keeps a copy of every built folder.
+
+`--cocounit` names the published Cocounit version to measure, in place of
+the bench's own. For an unpublished build, `--cocounit-repository` also
+names the Maven repository folder that holds it; the bench only reads this
+folder. To compare two builds, install each in a folder of its own, since
+two builds of one version replace each other (see
+[Developing](#developing) for the options the build needs):
+
+```sh
+./mvnw install -Dmaven.repo.local=/path/to/before   # then /path/to/after
+```
+
+Then run the bench once for each, with the same options and two result
+folders:
+
+```sh
+python3 bench/bench.py ../results-before --jdk /path/to/jdk21 \
+  --project xs2a --tool Cocounit --rounds 3 \
+  --cocounit 2.2.0-SNAPSHOT --cocounit-repository /path/to/before
+```
+
+"Cocounit build" in the result gives the version and the start of a
+SHA-256 of its files, so two builds of one version can be told apart. It
+tells files apart, not sources: installing one commit twice can give two
+values. Compare the medians, and the gap between minimum and maximum: a
+difference smaller than that gap proves little.
 
 The folder must be new or empty, outside the checkout, with no space in
 its path. It receives `results.md` to read, `results.csv` with one row
