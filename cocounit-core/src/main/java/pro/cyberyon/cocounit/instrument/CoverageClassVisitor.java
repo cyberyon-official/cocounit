@@ -177,7 +177,7 @@ public class CoverageClassVisitor extends ClassVisitor {
             if ((access & Opcodes.ACC_STATIC) == 0 &&
                 name.equals("loadClass") &&
                 (desc.equals(Instr.STRING_Z_CLASS_DESC) || desc.equals(Instr.STRING_CLASS_DESC))) {
-                mv = new LoaderMethodVisitor(mv);
+                mv = new LoaderMethodVisitor(mv, mVersion);
             }
             mv = new SystemMethodVisitor(mv);
             if (InstantiatorMethodVisitor.isInstantiatorMethod(mClassName, access, name, desc)) {
