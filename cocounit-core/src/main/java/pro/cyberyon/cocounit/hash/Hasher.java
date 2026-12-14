@@ -43,6 +43,7 @@ import java.util.zip.CRC32;
 import java.util.zip.Checksum;
 import java.util.zip.ZipEntry;
 
+import org.objectweb.asm.ClassReader;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.util.FileUtil;
 
@@ -54,7 +55,16 @@ public class Hasher {
 
     /** Hash value in case of an error/exception */
     protected static final String ERR_HASH = "-1";
-    
+
+    /** Checksum prefix: the class path gives another class or jar */
+    public static final String ELSEWHERE = "elsewhere:";
+
+    /** Checksum prefix: the class path gives no such class */
+    public static final String MISSING = "missing:";
+
+    /** Gives the classes of the test run; null if unknown */
+    private final ClassLoader mClassPath;
+
     /** Cache: file->hash */
     private final Map<String, String> path2Hash;
 
@@ -80,7 +90,8 @@ public class Hasher {
     /**
      * Constructor.
      */
-    public Hasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions) {
+    public Hasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions, ClassLoader classPath) {
+        this.mClassPath = classPath;
         this.path2Hash = new HashMap<String, String>();
         this.mOpenJars = new HashMap<String, JarFile>();
         this.mCRC32 = algorithm.equals(Algorithm.CRC32) ? new CRC32() : null;
@@ -262,6 +273,14 @@ public class Hasher {
         } catch (IOException e) {
             return ERR_HASH;
         }
+        String className = null;
+        if (mClassPath != null && externalForm.endsWith(".class")) {
+            try {
+                className = new ClassReader(bytes).getClassName();
+            } catch (RuntimeException ex) {
+                // ASM cannot read it: the content alone decides.
+            }
+        }
         if (mIsSemanticHashing) {
             // Remove debug info from classfiles.
             bytes = BytecodeCleaner.removeDebugInfo(bytes);
@@ -274,8 +293,35 @@ public class Hasher {
         }
         // Dependencies recorded with other extensions become stale.
         hash = mTrackedExtensions + hash;
+        if (className != null) {
+            URL given = mClassPath.getResource(className + ".class");
+            if (given == null) {
+                hash = MISSING + hash;
+            } else if (!isSame(url, given, hash)) {
+                hash = ELSEWHERE + hash;
+            }
+        }
         path2Hash.put(externalForm, hash);
         return hash;
+    }
+
+    /** Compares whole jars, or classes when one is in a directory. */
+    private boolean isSame(URL url, URL given, String hash) {
+        if (given.toExternalForm().equals(url.toExternalForm())) {
+            return true;
+        }
+        try {
+            URLConnection connection = url.openConnection();
+            URLConnection givenConnection = given.openConnection();
+            if (connection instanceof JarURLConnection && givenConnection instanceof JarURLConnection) {
+                URL jar = ((JarURLConnection) connection).getJarFileURL();
+                URL givenJar = ((JarURLConnection) givenConnection).getJarFileURL();
+                return hashURL(jar, jar.toExternalForm()).equals(hashURL(givenJar, givenJar.toExternalForm()));
+            }
+            return hash.equals(hashURL(given, given.toExternalForm()));
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     private InputStream openStream(URL url) throws IOException {
@@ -349,7 +395,7 @@ public class Hasher {
     // MAIN
 
     public static void main(String[] args) {
-        Hasher hashUtil = new Hasher(Algorithm.CRC32, true, "");
+        Hasher hashUtil = new Hasher(Algorithm.CRC32, true, "", null);
         String systemEnvHash = hashUtil.hashSystemEnv();
         System.out.println(systemEnvHash);
     }

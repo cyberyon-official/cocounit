@@ -213,6 +213,13 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             }
             mv.visitMethodInsn(opcode, owner, name, desc, itf);
         }
+        // A class only loaded runs no code that records it.
+        if (mIsFromDirectory && desc.endsWith(")Ljava/lang/Class;") && (name.equals("loadClass")
+                || owner.equals(Instr.CLASS_CLASS_INTERNAL_NAME) && name.equals("forName"))) {
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM, Instr.COVERAGE_MONITOR_MNAME,
+                    Instr.CLASS_V_DESC, false);
+        }
         // After the call: computeIfAbsent and updateAndGet compute the value inside.
         if (isMutator(owner, name)) {
             insertStoredInvocations();
