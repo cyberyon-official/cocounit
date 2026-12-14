@@ -33,6 +33,7 @@ import pro.cyberyon.cocounit.Names;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.data.RegData;
 import pro.cyberyon.cocounit.data.Storer;
+import pro.cyberyon.cocounit.hash.Hasher;
 
 /**
  * Finds the test classes that are not affected.
@@ -74,7 +75,7 @@ public class AffectedChecker {
         Properties options = Config.unpackOptions(args.length > 3 ? args[3] : null);
 
         List<String> nonAffectedClasses = findNonAffectedClasses(new File(coverageDirName), options, allClasses,
-                affectedClasses, UnaryOperator.identity(), line -> { });
+                affectedClasses, null, UnaryOperator.identity(), line -> { });
 
         // Print non affected classes.
         printNonAffectedClasses(allClasses, affectedClasses, nonAffectedClasses, mode);
@@ -91,8 +92,8 @@ public class AffectedChecker {
      * @return List of non-affected test classes.
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options) {
-        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>(), UnaryOperator.identity(),
-                line -> { });
+        return findNonAffectedClasses(workingDirectory, options, new HashSet<String>(), null,
+                UnaryOperator.identity(), line -> { });
     }
 
     /**
@@ -107,6 +108,9 @@ public class AffectedChecker {
      * @param affectedClasses
      *            Receives the (binary) names of the affected test
      *            classes that have collected dependencies
+     * @param classPath
+     *            Gives the classes of the test run. If null,
+     *            only the content of recorded files counts.
      * @param urlToRead
      *            Maps a recorded URL to the URL to checksum now
      * @param debugLog
@@ -115,10 +119,11 @@ public class AffectedChecker {
      *         excludes of Ant and Maven, e.g., p/ATest.java).
      */
     public static List<String> findNonAffectedClasses(File workingDirectory, String options,
-            Set<String> affectedClasses, UnaryOperator<String> urlToRead, Consumer<String> debugLog) {
+            Set<String> affectedClasses, ClassLoader classPath, UnaryOperator<String> urlToRead,
+            Consumer<String> debugLog) {
         Properties props = Config.unpackOptions(options);
         return formatNonAffectedClassesForAntAndMaven(findNonAffectedClasses(loadRootDir(workingDirectory, props),
-                props, new HashSet<String>(), affectedClasses, urlToRead, debugLog));
+                props, new HashSet<String>(), affectedClasses, classPath, urlToRead, debugLog));
     }
 
     /**
@@ -155,9 +160,10 @@ public class AffectedChecker {
     }
 
     private static List<String> findNonAffectedClasses(File rootDir, Properties options, Set<String> allClasses,
-            Set<String> affectedClasses, UnaryOperator<String> urlToRead, Consumer<String> debugLog) {
+            Set<String> affectedClasses, ClassLoader classPath, UnaryOperator<String> urlToRead,
+            Consumer<String> debugLog) {
         Storer storer = new Storer(rootDir);
-        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(options), storer);
+        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(options, classPath), storer);
 
         // A read-write fallback writes a chunk: one read for all classes.
         List<String> testClasses = storer.loadTestClasses();
@@ -166,7 +172,9 @@ public class AffectedChecker {
             allClasses.add(className);
             Set<RegData> toRead = new HashSet<RegData>();
             for (RegData recorded : dependencies.getOrDefault(className, Collections.emptySet())) {
-                toRead.add(new RegData(urlToRead.apply(recorded.getURLExternalForm()), recorded.getHash()));
+                String checksum = classPath != null ? recorded.getHash()
+                        : recorded.getHash().replace(Hasher.ELSEWHERE, "").replace(Hasher.MISSING, "");
+                toRead.add(new RegData(urlToRead.apply(recorded.getURLExternalForm()), checksum));
             }
             if (analyzer.isAffected(toRead)) {
                 affectedClasses.add(className);

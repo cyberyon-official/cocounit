@@ -19,7 +19,7 @@ A class file or other file a test class used while it ran, recorded with its che
 _Avoid_: coverage, impacted file
 
 **Checksum**:
-The hash of a dependency's content (CRC32 or MD5); for class files, computed without debug info by default, so a change to comments or line numbers changes nothing. It also depends on `tracking`: changing it affects every test class.
+The hash of a dependency's content (CRC32 or MD5); for class files, computed without debug info by default, so a change to comments or line numbers changes nothing. It also depends on `tracking`: changing it affects every test class. For a class, it also says whether the test class path gives that class: nothing is added when it does, `elsewhere:` starts the checksum when it gives another one or takes it from a jar with other content, `missing:` when it gives none.
 _Avoid_: hash value, fingerprint
 
 **File dependency**:
@@ -41,7 +41,7 @@ A test class that is not affected. It does not run.
 _Avoid_: excluded, filtered, ignored
 
 **Failing**:
-A test class that failed on its last run. It runs again only when `forcefailing` is set.
+A test class that failed on its last run. It runs again only when it is affected, or when `forcefailing` is set.
 
 **Selection**:
 The set of affected (and forced failing) test classes of a run. The **Maven-side selection** computes it before the tests run; the **test-JVM selection** checks each test class again inside the test JVM.
