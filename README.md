@@ -141,6 +141,17 @@ a jar of the build directory with the compiled class.  A class that only
 the jar holds (e.g., of a shaded library) makes its test class
 `affected`; the test JVM then skips the test class if nothing changed.
 
+A test class is also `affected` when the build now takes a class it
+used from a jar with other content (e.g., another version of a library),
+or no longer finds that class.  When the test JVM's class path is not
+the project's (e.g., Surefire's `additionalClasspathElements` or
+`classesDirectory`), its test classes can be `affected` at every build;
+the test JVM then skips them in the same way.
+
+A test that loads a class by name does not run again when a library
+brings that class, if Cocounit has only seen the test without it.
+`-Dcocounit.forceall=true` runs it.
+
 ### Database
 
 Each module has one H2 database, `cocounit.mv.db`.  It stays valid when

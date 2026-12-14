@@ -21,13 +21,19 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 
+import org.apache.maven.project.DefaultDependencyResolutionRequest;
+import org.apache.maven.project.DependencyResolutionException;
+import org.apache.maven.project.DependencyResolutionResult;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.project.ProjectDependenciesResolver;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
+import org.eclipse.aether.graph.Dependency;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -46,8 +52,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.net.URISyntaxException;
 
 import pro.cyberyon.cocounit.Config;
@@ -133,6 +141,9 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     @Parameter(defaultValue = "${session}", readonly = true)
     protected MavenSession session;
 
+    @Component
+    private ProjectDependenciesResolver dependenciesResolver;
+
     public boolean getForcefailing() {
         return isOn(Config.FORCE_FAILING_N);
     }
@@ -198,7 +209,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
 
     // INTERNAL
 
-    protected List<String> computeNonAffectedClasses() {
+    protected List<String> computeNonAffectedClasses() throws MojoExecutionException {
         // Any goal here can warn: its build end re-arms it.
         DynamicSelectCocounitMojo.releaseAtSessionEnd(session.getRequest());
         List<String> nonAffectedClasses = new ArrayList<String>();
@@ -208,9 +219,14 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             String options = getOptions();
             Consumer<String> debugLog = isOn(Config.DEBUG_N) ? line -> getLog().debug("Cocounit: " + line) : line -> { };
             // Surefire runs the test JVM in basedir by default.
-            nonAffectedClasses = new ArrayList<String>(
-                AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses,
-                    this::urlToRead, debugLog));
+            URLClassLoader classPath = openTestClassPath();
+            try {
+                nonAffectedClasses = new ArrayList<String>(
+                    AffectedChecker.findNonAffectedClasses(basedir, options, affectedClasses,
+                        classPath, this::urlToRead, debugLog));
+            } finally {
+                FileUtil.closeAndIgnoreExceptions(classPath);
+            }
             // Only affected: a gone class's own file is missing.
             affectedClasses.removeIf(name -> !isInTestOutput(project, name));
 
@@ -230,6 +246,38 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
         }
         reportSelection(affectedClasses, forcedClasses, nonAffectedClasses);
         return nonAffectedClasses;
+    }
+
+    /** Opens the module's test class path; null without a database. */
+    private URLClassLoader openTestClassPath() throws MojoExecutionException {
+        if (new Storer(Config.createRootDir(parentdir)).isEmpty()) {
+            return null;
+        }
+        DependencyResolutionResult result;
+        try {
+            // requiresDependencyResolution would fail a build that works.
+            result = dependenciesResolver.resolve(
+                    new DefaultDependencyResolutionRequest(project, session.getRepositorySession()));
+        } catch (DependencyResolutionException ex) {
+            result = ex.getResult();
+            getLog().warn("Cocounit cannot resolve every dependency of " + project.getArtifactId()
+                    + ", so the test classes that use a missing one count as affected. For a module of this build,"
+                    + " build it in the same command: mvn test-compile cocounit:predict, or mvn package when"
+                    + " it is not a jar. Cause: " + ex.getMessage());
+        }
+        try {
+            List<URL> elements = new ArrayList<URL>();
+            elements.add(new File(project.getBuild().getTestOutputDirectory()).toURI().toURL());
+            elements.add(new File(project.getBuild().getOutputDirectory()).toURI().toURL());
+            for (Dependency dependency : result.getResolvedDependencies()) {
+                elements.add(dependency.getArtifact().getFile().toURI().toURL());
+            }
+            // The JDK's own loader, without Maven's classes.
+            return new URLClassLoader(elements.toArray(new URL[0]), ClassLoader.getSystemClassLoader().getParent());
+        } catch (MalformedURLException ex) {
+            throw new MojoExecutionException("Cocounit cannot open the test class path of "
+                    + project.getArtifactId(), ex);
+        }
     }
 
     /** Before "package", a jar of the build directory is the previous build's. */

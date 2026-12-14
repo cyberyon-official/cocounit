@@ -164,9 +164,18 @@ public final class DependencyAnalyzer {
 
     /**
      * Saves the given dependencies (URLs) of the given test.
+     * Recorded ones that are now missing stay.
      */
     public synchronized void saveTestDependencies(String className, String testName, String[] externalForms) {
         Map<String, String> hashes = mHasher.hashExternalForms(externalForms);
+        // A run without the class cannot record it.
+        // Keep it: its return affects the test.
+        String[] earlier = extractExternalForms(mStorer.load(className, testName));
+        for (Entry<String, String> entry : mHasher.hashExternalForms(earlier).entrySet()) {
+            if (entry.getValue().startsWith(Hasher.MISSING)) {
+                hashes.put(entry.getKey(), entry.getValue());
+            }
+        }
         Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
         for (Entry<String, String> entry : hashes.entrySet()) {
             regData.add(new RegData(entry.getKey(), entry.getValue()));
