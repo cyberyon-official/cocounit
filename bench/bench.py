@@ -16,6 +16,7 @@ import argparse
 import csv
 import enum
 import filecmp
+import hashlib
 import os
 import platform
 import posixpath
@@ -46,9 +47,13 @@ def tool_row(group, artifact, version, seen_goal, bound_goals=(), configuration=
             f"{artifact.removesuffix('-maven-plugin')}:{version}:{seen_goal}", artifact, version)
 
 
+def cocounit_row(version):
+    return tool_row("pro.cyberyon.cocounit", "cocounit-maven-plugin", version, "select", ["select"])
+
+
 TOOLS = {
     NONE: ("", ["test"], None, None, None),
-    "Cocounit": tool_row("pro.cyberyon.cocounit", "cocounit-maven-plugin", "2.1.1", "select", ["select"]),
+    "Cocounit": cocounit_row("2.1.1"),
     "Ekstazi": tool_row("org.ekstazi", "ekstazi-maven-plugin", "5.3.0", "select", ["select"]),
     # Without FINE, STARTS logs no selection time.
     "STARTS": tool_row("edu.illinois", "starts-maven-plugin", "1.4", "run",
@@ -605,15 +610,19 @@ def judge_all(changes, builds, exposures, previous, rounds):
         if failures:
             unstable |= set().union(*failures) - failures[0].intersection(*failures)
     reference = next(iter(builds))
-    broken = {tool: set().union(*(without_tool_failures(builds[reference], build) for build in recordings))
-              for tool, recordings in builds[reference].items()}
     judged = []
     for number in range(rounds):
+        # Each round starts from the state recorded at the reference.
+        broken = {tool: set().union(*(without_tool_failures(builds[reference], build) for build in recordings))
+                  for tool, recordings in builds[reference].items()}
         for change in changes:
             state = builds.get(change[1], {})
             for tool in TOOLS:
-                # A forward replay builds twice without selection; the last one is timed.
-                timed = state.get(tool, [])[-1:] if change[2] is None else state.get(tool, [])
+                timed = state.get(tool, [])
+                if change[2] is None and tool == NONE:
+                    # Every second build is timed. A failed untimed one replaces it.
+                    timed = [build for index, build in enumerate(timed)
+                             if index % 2 or build.verdict == Verdict.FAILED]
                 if number >= len(timed):
                     continue
                 build = timed[number]
@@ -701,7 +710,8 @@ REVERSE_READING = [
     "A change named with a commit is an upstream change taken out. A prepared change was written for the bench.",
 ]
 FORWARD_READING = [
-    "Build times are a single measure. The build without selection is the second of two, so it may compile less.",
+    "Build times are a single measure when the replay has one round. The build without selection is the "
+    "second of two, so it may compile less.",
     "Test classes run in alphabetical order unless a module's POM sets its own.",
 ]
 
@@ -835,14 +845,13 @@ def changes_table(judged, builds, exposures, forward):
         rows.append([change[0] + (f" ({change[1][:9]})" if forward else "") + (f": {note}" if note else ""), tool,
                      "; ".join(f"{text} ({outcomes.count(text)} of {len(outcomes)})" if len(set(outcomes)) > 1
                                else text for text in dict.fromkeys(outcomes)),
-                     *([seconds_text(times[0])] if forward else
-                       map(seconds_text, (statistics.median(times), min(times), max(times)))),
+                     *map(seconds_text, (statistics.median(times), min(times), max(times))),
                      seconds_text(statistics.median(selection) if selection else None, 3),
                      *levels_cells([(build, levels) for build, levels in results if levels],
                                    exposures.get(change[1]), integration_of(builds[change[1]]))])
-    times_header = ["Build time (s, single measure)"] if forward else ["Median (s)", "Minimum (s)", "Maximum (s)"]
-    return table(["Change", "Tool", "Outcome", *times_header, "Selection time (s)", "Run", "Dependent",
-                  "Needlessly run", "Certain misses", "Suspected misses", "Class-level gaps", "Apart"], rows)
+    return table(["Change", "Tool", "Outcome", "Median (s)", "Minimum (s)", "Maximum (s)", "Selection time (s)",
+                  "Run", "Dependent", "Needlessly run", "Certain misses", "Suspected misses", "Class-level gaps",
+                  "Apart"], rows)
 
 
 def levels_cells(results, reached, integration=frozenset()):
@@ -912,14 +921,17 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
             build_commit(folder, reference, tool, step)
             if step == "warm-up":
                 shutil.rmtree(folder, ignore_errors=True)
-            elif not forward:
+            elif rounds > 1 or not forward:
                 shutil.copytree(folder, recorded / folder.name, symlinks=True)
     last, last_classes, last_trace = reference, probe_classes(), {}
     clone(source, directory / "trace")
 
-    for number in range(1, 2 if forward else rounds + 1):
+    for number in range(1, rounds + 1):
+        if forward and number > 1:
+            for tool in tools:
+                restore(recorded / folder_name(tool), live / folder_name(tool))
         for index, (_, commit, _) in enumerate(changes, 1):
-            step = f"change-{index}" if forward else f"round-{number}-case-{index}"
+            step = f"round-{number}-{'change' if forward else 'case'}-{index}"
             state = builds.setdefault(commit, {})
             if any(build.verdict == Verdict.FAILED for build in state.get(NONE, ())):
                 continue
@@ -980,7 +992,24 @@ def parse_arguments(arguments):
     parser.add_argument("--surefire", help="Surefire version (default: the project's own)")
     parser.add_argument("--maven-option", action="append", default=[],
                         help="option of every build, repeatable: --maven-option=-Pname")
+    parser.add_argument("--rounds", type=int, help="times every change is built with every tool (default: 3 for "
+                                                   "commons-lang, 1 for the other replays)")
+    parser.add_argument("--cocounit", metavar="VERSION",
+                        help=f"Cocounit version to measure (default: {TOOLS['Cocounit'][-1]})")
+    parser.add_argument("--cocounit-repository", type=Path, metavar="FOLDER",
+                        help="Maven repository folder that holds this version, for an unpublished build")
     options = parser.parse_args(arguments)
+    if options.rounds is not None and options.rounds < 1:
+        parser.error(f"--rounds {options.rounds}: give a whole number from 1 up")
+    if options.cocounit is not None and not re.fullmatch(r"(?!.*-[0-9]{8}[.][0-9]{6}-[0-9]+$)[0-9][A-Za-z0-9._-]*",
+                                                         options.cocounit):
+        parser.error(f"--cocounit {options.cocounit!r}: give a version such as 2.1.1 or 2.2.0-SNAPSHOT, "
+                     "without a range, a keyword or a snapshot's date")
+    if options.cocounit_repository and not options.cocounit:
+        parser.error("--cocounit-repository needs --cocounit: name the version to take from this folder")
+    if options.cocounit and options.cocounit.endswith("-SNAPSHOT") and not options.cocounit_repository:
+        parser.error(f"--cocounit {options.cocounit}: a snapshot can change during the replay, "
+                     "name the Maven repository folder that holds it with --cocounit-repository")
     options.directory = options.directory.resolve()
     forward = (options.repository, options.reference, options.branch)
     if any(forward) and not all(forward):
@@ -1010,10 +1039,39 @@ def parse_arguments(arguments):
     return options
 
 
+def cocounit_files(repository, version):
+    """The files that make one Cocounit build in a Maven repository folder."""
+    files = []
+    for artifact, extensions in (("cocounit-parent", ["pom"]), ("cocounit-core", ["pom", "jar"]),
+                                 ("cocounit-maven-plugin", ["pom", "jar"])):
+        folder = repository / "pro" / "cyberyon" / "cocounit" / artifact / version
+        files += [folder / f"{artifact}-{version}.{extension}" for extension in extensions]
+        if version.endswith("-SNAPSHOT"):
+            files.append(folder / "maven-metadata-local.xml")
+    return files
+
+
 def main(arguments=None):
     options = parse_arguments(arguments)
     directory, forward = options.directory, bool(options.repository)
     directory.mkdir(parents=True, exist_ok=True)
+    local_repository = directory / "repository"
+    if options.cocounit:
+        TOOLS["Cocounit"] = cocounit_row(options.cocounit)
+    cocounit_version = TOOLS["Cocounit"][-1]
+    if options.cocounit_repository:
+        for chosen, copied in zip(cocounit_files(options.cocounit_repository, cocounit_version),
+                                  cocounit_files(local_repository, cocounit_version)):
+            try:
+                content = chosen.read_bytes()
+            except OSError as error:
+                raise SystemExit(f"Cocounit {cocounit_version} is not complete in {options.cocounit_repository} "
+                                 f"({error}): install it there with Maven, then name a new result folder") from error
+            if chosen.suffix == ".xml":
+                # Maven prefers a later snapshot from a declared repository.
+                content = re.sub(rb"(pdated>)\d+", rb"\g<1>99991231235959", content)
+            copied.parent.mkdir(parents=True, exist_ok=True)
+            copied.write_bytes(content)
     source, probe_directory = directory / "source", directory / "probe"
     project = None if forward else PROJECTS[options.project]
     repository = project.repository if project else options.repository
@@ -1021,27 +1079,35 @@ def main(arguments=None):
     if project:
         reference, changes = project.commit, reversed_commits(source, project.commit, project.changes)
         surefire, mirrored = options.surefire or project.surefire, project.mirrored
-        phase, rounds, project_options = project.phase, project.rounds, project.options + options.maven_option
+        phase, rounds = project.phase, options.rounds or project.rounds
+        project_options = project.options + options.maven_option
         repeated = "1 round, two builds without selection for each change" if rounds == 1 else f"{rounds} rounds"
         replayed = f"reverse, {len(changes)} changes one at a time, {repeated}"
     else:
         reference, changes = first_parent_commits(source, options.reference, options.branch)
         surefire, mirrored = options.surefire, ""
-        phase, rounds, project_options = "test", ROUNDS, options.maven_option
-        replayed = f"forward, {len(changes)} commits of {options.branch}"
+        phase, rounds, project_options = "test", options.rounds or 1, options.maven_option
+        replayed = (f"forward, {len(changes)} commits of {options.branch}, "
+                    f"{rounds} {'round' if rounds == 1 else 'rounds'}")
     tools = [tool for tool in TOOLS if tool == NONE or not options.tool or tool in options.tool]
 
     settings = directory / "settings.xml"
     settings.write_text(f"<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>{mirrored}</mirrorOf>"
                         f"<url>{MAVEN_CENTRAL}</url></mirror></mirrors></settings>\n" if mirrored
                         else "<settings/>\n", encoding="utf-8")
-    shared = ["-B", "-ntp", "-s", str(settings), f"-Dmaven.repo.local={directory / 'repository'}"]
+    shared = ["-B", "-ntp", "-s", str(settings), f"-Dmaven.repo.local={local_repository}"]
     environment = build_environment(options.jdk, options.java)
     version_log, probe_log = directory / "maven-version.log", directory / "probe.log"
     maven(directory, version_log, environment, "-v")
     shutil.copytree(ROOT / "bench" / "probe", probe_directory, ignore=shutil.ignore_patterns("target"))
-    if maven(probe_directory, probe_log, environment, *shared, "compile")[0]:
-        raise SystemExit(f"the probe does not build: see {probe_log}")
+    # Other options, such as -pl, would break the probe.
+    global_settings = [option for option in options.maven_option if option.startswith("--global-settings=")]
+    if maven(probe_directory, probe_log, environment, *shared, *global_settings, "compile",
+             "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get",
+             f"-Dartifact=pro.cyberyon.cocounit:cocounit-maven-plugin:{cocounit_version}")[0]:
+        raise SystemExit(f"Maven cannot find Cocounit {cocounit_version} or build the probe: see {probe_log}")
+    cocounit_digest = hashlib.sha256(b"".join(
+        file.read_bytes() for file in cocounit_files(local_repository, cocounit_version) if file.suffix != ".xml"))
 
     facts = [("Replay", replayed),
              ("Project", repository if repository.startswith(("https://", "ssh://"))
@@ -1054,6 +1120,8 @@ def main(arguments=None):
              *([] if forward else [("Test order", "alphabetical")]),
              ("Incremental compilation", "the project's own, the same for every tool"),
              ("Tools", ", ".join(f"{tool} {TOOLS[tool][-1]}" for tool in tools[1:])),
+             *([("Cocounit build", f"{cocounit_version}, SHA-256 {cocounit_digest.hexdigest()[:12]}")]
+               if "Cocounit" in tools else []),
              ("Execution trace", "JaCoCo " + trace_agent(probe_directory).name.split("-")[1]),
              *environment_facts(read_log(version_log), options.java)]
     replay(directory, source, reference, changes, surefire, probe_directory,
