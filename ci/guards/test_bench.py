@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -159,18 +160,40 @@ class Replays(unittest.TestCase):
             return list(csv.DictReader(rows))
 
     def run_main(self, *arguments, java=8):
-        """Runs `bench.main` without git, Maven or Java; returns its call of `replay`."""
+        """Runs `bench.main` without git, Maven or Java; returns its call of `replay`.
+
+        `self.probe_command` is what Maven got to build the probe and find Cocounit,
+        `self.pom` the POM Cocounit's builds get. Maven finds every version but 9.9.9.
+        """
         versions = ("Apache Maven 3.9.16 (abc)\nMaven home: /home/me/.m2/maven\n"
                     "Java version: 1.8.0_382, vendor: Temurin, runtime: /home/me/jdk/jre\n")
+
+        def maven(directory, log, environment, *command):
+            if "compile" not in command:
+                return 0, 1.0
+            self.probe_command = command
+            version = command[-1].rpartition(":")[2]
+            if version == "9.9.9":
+                return 1, 1.0
+            agent = directory / "target" / "dependency" / "org.jacoco.agent-0.8.16-runtime.jar"
+            for file in (agent, *bench.cocounit_files(directory.parent / "repository", version)):
+                if not file.exists():
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text(f"published {file.name}", encoding="utf-8")
+            return 0, 1.0
+
+        def keep_pom(*_, **__):
+            pom = self.folder / "given-pom.xml"
+            pom.write_text(POM, encoding="utf-8")
+            bench.edit_pom(pom, "Cocounit", None)
+            self.pom = pom.read_text(encoding="utf-8")
+
         with mock.patch.object(bench, "git"), mock.patch.object(bench, "java_version", return_value=java), \
-                mock.patch.object(bench, "maven", return_value=(0, 1.0)), \
+                mock.patch.object(bench, "maven", side_effect=maven), mock.patch.dict(bench.TOOLS), \
                 mock.patch.object(bench, "read_log", return_value=versions), \
                 mock.patch.object(bench, "reversed_commits", return_value=[("fix", "c1", True)]), \
                 mock.patch.object(bench, "first_parent_commits", return_value=("ref", [("one", "c2", None)])), \
-                mock.patch.object(bench, "replay") as replay, \
-                mock.patch("shutil.copytree", side_effect=lambda source, target, **options: (
-                    Path(target, "target", "dependency").mkdir(parents=True),
-                    Path(target, "target", "dependency", "org.jacoco.agent-0.8.16-runtime.jar").write_bytes(b""))), \
+                mock.patch.object(bench, "replay", side_effect=keep_pom) as replay, \
                 mock.patch("builtins.print"):
             bench.main([*arguments, "--jdk", str(self.folder)])
         return replay.call_args
@@ -290,6 +313,195 @@ class Replays(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     bench.parse_arguments([str(self.folder / "refused"), "--jdk", str(self.folder), *arguments])
                 self.assertIn(reason, stderr.getvalue())
+
+    def test_the_chosen_cocounit_build_is_the_one_measured(self):
+        version, dated = "2.2.0-SNAPSHOT", "<lastUpdated>{0}</lastUpdated><updated>{0}</updated>"
+
+        def files(repository):
+            return {path.relative_to(repository).as_posix(): path.read_text(encoding="utf-8")
+                    for path in repository.rglob("*") if path.is_file()}
+
+        def install(name):
+            for artifact, extensions in (("cocounit-parent", ["pom"]), ("cocounit-core", ["pom", "jar"]),
+                                         ("cocounit-maven-plugin", ["pom", "jar"])):
+                folder = self.folder / name / "pro" / "cyberyon" / "cocounit" / artifact / version
+                folder.mkdir(parents=True)
+                for extension in extensions:
+                    content = name if extension == "jar" else "same in every build"
+                    (folder / f"{artifact}-{version}.{extension}").write_text(content, encoding="utf-8")
+                (folder / "maven-metadata-local.xml").write_text(dated.format("20260101000000"), encoding="utf-8")
+                (folder / "_remote.repositories").write_text("company", encoding="utf-8")
+            return self.folder / name
+
+        def run(name, *arguments):
+            directory = self.folder / name
+            replayed = self.run_main(str(directory), *arguments)
+            facts = dict(replayed.args[-1])
+            self.assertNotIn(str(self.folder), " ".join(facts.values()))
+            options = [option.replace(str(directory), "") for option in replayed.args[6]]
+            return facts, options, directory / "repository"
+
+        default, default_options, _ = run("default")
+        self.assertRegex(default["Cocounit build"], "^2[.]1[.]1, SHA-256 [0-9a-f]{12}$")
+        self.assertIn("<version>2.1.1</version>", self.pom)
+
+        forward = ["--repository", "https://example.com/x.git", "--reference", "a", "--branch", "b"]
+        first, second = install("first"), install("second")
+        shown = {}
+        for name, folder, mode in (("reverse", first, []), ("forward", first, forward), ("other", second, [])):
+            with self.subTest(name):
+                before = files(folder)
+                facts, options, repository = run(name, *mode, "--cocounit", version,
+                                                 "--cocounit-repository", str(folder))
+                shown[name] = facts["Cocounit build"]
+                self.assertRegex(shown[name], "^2[.]2[.]0-SNAPSHOT, SHA-256 [0-9a-f]{12}$")
+                self.assertIn(f"<version>{version}</version>", self.pom)
+                self.assertEqual(files(repository), {
+                    path: dated.format("99991231235959") if path.endswith(".xml") else content
+                    for path, content in before.items() if not path.endswith("_remote.repositories")})
+                self.assertEqual(files(folder), before)
+                self.assertEqual(facts["Tools"], default["Tools"].replace("Cocounit 2.1.1", f"Cocounit {version}"))
+                if not mode:
+                    self.assertEqual(options, default_options)
+        self.assertEqual(shown["reverse"], shown["forward"])
+        self.assertNotEqual(shown["reverse"], shown["other"])
+
+        # A company mirror serves the probe too; -pl would break it.
+        settings = "--global-settings=/home/me/settings.xml"
+        published, options, _ = run("published", "--cocounit", "2.1.0", f"--maven-option={settings}",
+                                    "--maven-option=-pl=core")
+        self.assertRegex(published["Cocounit build"], "^2[.]1[.]0, SHA-256 [0-9a-f]{12}$")
+        self.assertIn("<version>2.1.0</version>", self.pom)
+        self.assertEqual((self.probe_command.count(settings), options.count(settings)), (1, 1))
+        self.assertNotIn("-pl=core", self.probe_command)
+        self.assertTrue(published["Maven options"].endswith("--global-settings=<path> -pl=core"))
+
+        self.assertNotIn("Cocounit build", run("without-cocounit", "--tool", "STARTS")[0])
+
+    def test_the_rounds_are_the_ones_asked_for(self):
+        forward = ["--repository", "https://example.com/x.git", "--reference", "a", "--branch", "b"]
+        for name, arguments, java, default in (
+                ("commons-lang", [], 8, 3), ("digiwf-core", ["--project", "digiwf-core"], 21, 1),
+                ("xs2a", ["--project", "xs2a"], 21, 1), ("repository", forward, 8, 1)):
+            for asked in (None, 1, 3):
+                rounds = asked or default
+                with self.subTest(name, asked=asked):
+                    replayed = self.run_main(str(self.folder / f"{name}-{asked}"), *arguments,
+                                             *([] if asked is None else ["--rounds", str(asked)]), java=java)
+                    self.assertEqual(replayed.kwargs["rounds"], rounds)
+                    self.assertIn(f"{rounds} round", dict(replayed.args[-1])["Replay"])
+
+        for value in ("0", "-1", "2.5", "x", ""):
+            with self.subTest(value), mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
+                    self.assertRaises(SystemExit) as stopped:
+                self.run_main(str(self.folder / "refused"), f"--rounds={value}")
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn("--rounds", stderr.getvalue())
+            self.assertFalse((self.folder / "refused").exists())
+
+        readme = (bench.ROOT / "README.md").read_text(encoding="utf-8")
+        section = readme.split("### Compare with other tools")[1].split("\n## ")[0]
+        # A narrow terminal would cut an option at its hyphen.
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, self.assertRaises(SystemExit), \
+                mock.patch.dict(os.environ, COLUMNS="999"):
+            bench.parse_arguments(["--help"])
+        offered, explained = (set(re.findall(r"--[a-z]+(?:-[a-z]+)*", text)) for text in (stdout.getvalue(), section))
+        self.assertEqual(offered - explained, {"--help"})
+
+    def test_every_forward_round_starts_from_the_recorded_reference(self):
+        start = self.commit("start", A="a0", B="b0", ATest="1", BTest="1")
+        changes = [(subject, self.commit(subject, **sources), None) for subject, sources in (
+            ("one", {"A": "a1"}), ("two", {"A": "syntax error"}), ("three", {"A": "a1", "B": "b1"}),
+            ("four", {"B": "b2"}))]
+
+        rows = self.replay(start, changes, rounds=3)
+
+        for tool in bench.TOOLS:
+            for number, subject in ((1, "one"), (3, "three"), (4, "four")):
+                with self.subTest(tool=tool, change=subject):
+                    found = [(row["round"], row["test classes run"]) for row in rows
+                             if row["tool"] == tool and row["change"] == subject]
+                    self.assertEqual([round_number for round_number, _ in found], ["1", "2", "3"])
+                    self.assertEqual(len({ran for _, ran in found}), 1)
+                    if tool != bench.NONE:
+                        before = [next(build[1] for build in self.maven.builds
+                                       if build[0] == f"round-{round_number}-change-{number}-{tool}")
+                                  for round_number in (1, 2, 3)]
+                        self.assertEqual(before, [before[0]] * 3)
+        self.assertEqual([row["tool"] for row in rows if row["change"] == "two"], [bench.NONE])
+        self.assertEqual([build[0] for build in self.maven.builds if "change-2" in build[0]],
+                         ["untimed-round-1-change-2-without-selection"])
+
+    def test_several_forward_rounds_keep_their_spread_and_their_unstable_classes(self):
+        verdict, root = bench.Verdict, frozenset({""})
+        every = frozenset({"x.BrokenTest", "x.UnstableTest", "x.KeptTest"})
+
+        def without(seconds, *failed):
+            return bench.Build(verdict.EVERY_TEST_CLASS, seconds, None, every, frozenset(failed), root)
+
+        recorded = {bench.NONE: [without(40.0)],
+                    "Cocounit": [bench.Build(verdict.EVERY_TEST_CLASS, 50.0, None, every, frozenset(), root)]}
+        # The untimed builds take 99 s. x.UnstableTest fails in round 2 only.
+        builds = {"ref": recorded, "c1": {
+            bench.NONE: [without(99.0, "x.BrokenTest"), without(40.0, "x.BrokenTest"),
+                         without(99.0, "x.BrokenTest", "x.UnstableTest"),
+                         without(41.0, "x.BrokenTest", "x.UnstableTest"),
+                         without(99.0, "x.BrokenTest"), without(42.0, "x.BrokenTest")],
+            "Cocounit": [bench.Build(verdict.SELECTED, seconds, None, frozenset({"x.KeptTest"}), frozenset(), root)
+                         for seconds in (10.0, 20.0, 30.0)]},
+            # Cocounit itself breaks x.BrokenTest here, after its miss in c1.
+            "c2": {bench.NONE: [without(40.0)] * 6, "Cocounit": [without(50.0, "x.BrokenTest")] * 3}}
+        reaches = ({"x.BrokenTest"}, {"x.BrokenTest"}, {"x.BrokenTest"}, set(), True)
+
+        bench.write_results(self.folder, [], [("one", "c1", None), ("two", "c2", None)], builds,
+                            {"c1": reaches, "c2": reaches}, {"c1": "ref", "c2": "c1"}, rounds=3)
+
+        with open(self.folder / "results.csv", encoding="utf-8", newline="") as stream:
+            rows = [row for row in csv.DictReader(stream) if row["change"] == "one"]
+        text = (self.folder / "results.md").read_text(encoding="utf-8")
+
+        def row_of(start):
+            [row] = [line[2:-2].split(" | ") for line in text.splitlines() if line.startswith(start)]
+            return row
+
+        self.assertEqual([row["build seconds"] for row in rows if row["tool"] == bench.NONE], ["40.0", "41.0", "42.0"])
+        self.assertEqual([(row["round"], row["build seconds"], row["certain misses"], row["apart"])
+                          for row in rows if row["tool"] == "Cocounit"],
+                         [(str(number), seconds, "x.BrokenTest", "x.UnstableTest")
+                          for number, seconds in ((1, "10.0"), (2, "20.0"), (3, "30.0"))])
+        self.assertEqual(row_of("| one (c1) | without selection | ")[3:6], ["41.0", "40.0", "42.0"])
+        cocounit = row_of("| one (c1) | Cocounit | ")
+        self.assertEqual(cocounit[3:6], ["20.0", "10.0", "30.0"])
+        self.assertEqual((cocounit[10], cocounit[13]), ("x.BrokenTest", "x.UnstableTest"))
+
+    def test_a_cocounit_build_that_cannot_be_found_stops_the_bench(self):
+        version = "2.2.0-SNAPSHOT"
+        for name, left_out in (("no-version", None), ("no-core-jar", f"cocounit-core-{version}.jar"),
+                               ("no-metadata", "maven-metadata-local.xml")):
+            (self.folder / name).mkdir()
+            for file in bench.cocounit_files(self.folder / name, version):
+                if left_out is not None and file.name != left_out:
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text("x", encoding="utf-8")
+        table = [("a snapshot without a folder", ["--cocounit", version], version),
+                 ("a folder without a version", ["--cocounit-repository", str(self.folder / "no-version")],
+                  "--cocounit"),
+                 ("a folder without the version", ["--cocounit", version, "--cocounit-repository",
+                                                   str(self.folder / "no-version")], version),
+                 ("a folder without the core jar", ["--cocounit", version, "--cocounit-repository",
+                                                    str(self.folder / "no-core-jar")], version),
+                 ("a folder without the metadata", ["--cocounit", version, "--cocounit-repository",
+                                                    str(self.folder / "no-metadata")], version),
+                 *((f"the value {value!r}", [f"--cocounit={value}"], "--cocounit")
+                   for value in ("LATEST", "[2.0,3.0)", "../2.1.1", "2.1.1\n", "", "2.2.0-20260101.120000-1")),
+                 ("a published version Maven cannot resolve", ["--cocounit", "9.9.9"], "9.9.9")]
+
+        for number, (name, arguments, named) in enumerate(table):
+            with self.subTest(name), mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
+                    self.assertRaises(SystemExit) as stopped:
+                self.run_main(str(self.folder / f"refused-{number}"), *arguments)
+            self.assertIn(named, f"{stderr.getvalue()}{stopped.exception}")
+        self.assertFalse(hasattr(self, "pom"))
 
     def test_a_change_reaches_any_module_or_is_prepared(self):
         main, test = "core/src/main/java/x/A.java", "core/src/test/java/x/ATest.java"
@@ -420,20 +632,21 @@ class Replays(unittest.TestCase):
         changes = [(subject, self.commit(subject, **sources), None) for subject, sources in (
             ("one", {"A": "a1"}), ("two", {"A": "syntax error"}), ("three", {"A": "a1", "B": "b1"}))]
 
-        rows = self.replay(start, changes)
+        rows = self.replay(start, changes, rounds=1)
 
         for tool in list(bench.TOOLS)[1:]:
             with self.subTest(tool=tool):
                 self.assertEqual([row["change"] for row in rows if row["tool"] == tool], ["one", "three"])
                 [three] = [row for row in rows if row["tool"] == tool and row["change"] == "three"]
                 self.assertEqual((three["test classes run"], three["dependent"]), ("x.BTest", "x.BTest"))
-                [(_, before, _, _)] = [build for build in self.maven.builds if build[0] == f"change-3-{tool}"]
+                [(_, before, _, _)] = [build for build in self.maven.builds
+                                       if build[0] == f"round-1-change-3-{tool}"]
                 self.assertIn("state.json", before)
         self.assertEqual([row["change"] for row in rows if row["tool"] == bench.NONE], ["one", "two", "three"])
         [broken] = [row for row in rows if row["change"] == "two"]
         self.assertEqual(broken["note"], "does not build without selection, skipped for every tool")
         self.assertEqual([build[0] for build in self.maven.builds if "change-2" in build[0]],
-                         ["untimed-change-2-without-selection"])
+                         ["untimed-round-1-change-2-without-selection"])
         self.assertIn(changes[-1][1], (self.folder / "results" / "results.md").read_text(encoding="utf-8"))
 
         bad = self.commit("bad reference", A="syntax error")
@@ -697,6 +910,7 @@ class Replays(unittest.TestCase):
         for name, text in texts.items():
             with self.subTest(name):
                 for sentence in ("A person must read it", "never ranks a tool", "First-run overhead (s)",
+                                 "Median (s) | Minimum (s) | Maximum (s)",
                                  "The bench adds the test classes that are themselves new or changed"):
                     self.assertIn(sentence, text)
                 for sentence in ("STARTS ends before the integration tests", "Integration test classes not run"):
@@ -708,12 +922,11 @@ class Replays(unittest.TestCase):
                     if lines and lines[0].startswith("| "):
                         self.assertEqual({line.count("|") for line in lines}, {len(lines[0].split(" | ")) + 1})
         for sentence in ("Build times are a single measure", "alphabetical order unless a module's POM sets its own",
-                         "That is a weak proof", "Build time (s, single measure)"):
+                         "That is a weak proof"):
             self.assertIn(sentence, texts["forward"])
             self.assertNotIn(sentence, texts["reverse"])
-        for sentence in ("Median (s)", "is an upstream change taken out"):
-            self.assertIn(sentence, texts["reverse"])
-            self.assertNotIn(sentence, texts["forward"])
+        self.assertIn("is an upstream change taken out", texts["reverse"])
+        self.assertNotIn("is an upstream change taken out", texts["forward"])
         self.assertNotIn("| Test order |", texts["forward"])
 
     def test_unusable_arguments_are_refused(self):

@@ -108,9 +108,10 @@ request.
    skipped with selection is a confirmed miss for that scenario. A test
    executing changed code without failing is only a signal to investigate,
    not proof of incorrect selection.
-6. Repeat measurements on as stable a machine as possible. If the harness
-   does not support the required repetition, run independent campaigns in
-   new directories. Report the number of measurements, median and range;
+6. Repeat measurements with `--rounds`, on as stable a machine as
+   possible. To compare two Cocounit builds, run the harness twice with the
+   same options and two result folders, changing only `--cocounit` and
+   `--cocounit-repository`. Report the number of measurements, median and range;
    do not present a single measurement as a trend. Separate initial,
    warm-cache and changed-build times.
 7. Measure the actual pipeline separately if requested: cache, compilation,
