@@ -339,7 +339,7 @@ class Replays(unittest.TestCase):
                 pom.write_text(text, encoding="utf-8")
                 with self.assertRaises(SystemExit) as stopped:
                     bench.edit_pom(pom, "Cocounit", "2.22.2")
-                for part in (str(pom), reason, "choose a reference commit"):
+                for part in ("the root pom.xml", reason, "choose a reference commit"):
                     self.assertIn(part, str(stopped.exception))
 
         directory = self.folder / "out"
@@ -785,6 +785,38 @@ class Replays(unittest.TestCase):
             bench.refuse_active_tools(self.folder, [], {}, self.folder / "active-profiles.log")
 
         self.assertIn("in the profile default,", str(stopped.exception))
+
+    def test_a_profile_id_holding_a_comma_gets_no_remedy_maven_would_split(self):
+        self.maven.active_profiles = {"x,y"}
+        (self.folder / "pom.xml").write_text(profiled().replace("<id>cocounit</id>", "<id>x,y</id>"),
+                                             encoding="utf-8")
+
+        with mock.patch.object(bench, "run", self.maven), self.assertRaises(SystemExit) as stopped:
+            bench.refuse_active_tools(self.folder, [], {}, self.folder / "active-profiles.log")
+
+        self.assertIn("in the profile x,y,", str(stopped.exception))
+        self.assertIn("-P cannot name a profile whose id holds a comma", str(stopped.exception))
+        self.assertNotIn("-P!", str(stopped.exception))
+
+    def test_a_refusal_names_no_file_the_cleanup_deletes(self):
+        start = self.commit("start", pom=profiled(), A="a0", ATest="1")
+        change = self.commit("change", pom=profiled(), A="a1")
+        clones = str(self.folder / "results" / "warm-up")
+        for name, active, answers in (("active profile", {"cocounit"}, True), ("no answer", set(), False)):
+            with self.subTest(name):
+                self.maven.active_profiles, self.maven.answers_profiles = active, answers
+
+                with self.assertRaises(SystemExit) as stopped:
+                    self.replay(start, [("one", change, None)], rounds=1, tools=(bench.NONE, "Cocounit"))
+
+                self.assertIn("root pom.xml", str(stopped.exception))
+                self.assertNotIn(clones, str(stopped.exception))
+                (self.folder / "results").rename(self.folder / name.replace(" ", "-"))
+
+        with self.subTest("missing"), self.assertRaises(SystemExit) as stopped:
+            bench.edit_pom(self.folder / "missing" / "pom.xml", "Cocounit", None)
+        self.assertIn("the root pom.xml cannot be read", str(stopped.exception))
+        self.assertNotIn(str(self.folder), str(stopped.exception))
 
     def test_a_tool_in_a_profile_stops_the_bench_when_maven_cannot_say_if_it_is_active(self):
         self.maven.answers_profiles = False
@@ -1366,6 +1398,29 @@ class Replays(unittest.TestCase):
 
         for document in ("README.md", ".claude/skills/benchmark/SKILL.md", "CONTEXT.md"):
             self.assertIn("profiled build", (bench.ROOT / document).read_text(encoding="utf-8").lower())
+
+    def test_each_profiled_build_prints_its_line_like_a_timed_build(self):
+        self.commit("start", A="bug", ATest="1")
+        fix = self.commit("fix A", A="good")
+
+        self.profiled_replay("lines", fix, bench.reversed_commits(self.source, fix, [("fix", fix, True)]),
+                             jdk=fake_jdk(self.folder))
+
+        printed = [call.args[0] for call in self.printed.call_args_list if call.args]
+        for tool in (bench.NONE, "Cocounit"):
+            with self.subTest(tool):
+                self.assertTrue([line for line in printed
+                                 if re.fullmatch(rf"profiled build, {tool}: [^:]+, 1 test classes, \d+\.\d s", line)],
+                                printed)
+
+    def test_a_frame_without_method_keeps_its_sample(self):
+        """`jfr print --json` writes `"method": null` in some frames."""
+        sample = event("jdk.ExecutionSample", ("pro/cyberyon/cocounit/core/Agent", APP))
+        sample["values"]["stackTrace"]["frames"].append({"method": None, "lineNumber": 38, "type": "Interpreted"})
+
+        _, counts = bench.figures([sample])
+
+        self.assertEqual((counts["samples"], counts["Cocounit samples"]), (1, 1))
 
     def test_the_bench_stays_out_of_every_build(self):
         found = counted_sites(lambda text: text.count("bench.py") + text.count("bench/probe"),
