@@ -118,14 +118,19 @@ public final class Storer {
             + " || '\" USE INDEX (\"' || INDEX_NAME || '\")' FROM INFORMATION_SCHEMA.INDEX_COLUMNS"
             + " WHERE TABLE_SCHEMA = 'PUBLIC' GROUP BY TABLE_NAME, INDEX_NAME";
 
+    /**
+     * H2 counts its sessions without reading them.
+     * Their rows read other sessions' transactions unsynchronized.
+     */
+    private static final String COUNT_SESSIONS = "(SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS)";
+
     /** Only this session, and chunks filled below the bound. */
-    private static final String SELECT_IS_SPARSE = "SELECT COUNT(*) = 1 AND (SELECT CAST(SETTING_VALUE AS INT)"
-            + " FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < %d"
-            + " FROM INFORMATION_SCHEMA.SESSIONS";
+    private static final String SELECT_IS_SPARSE = "SELECT " + COUNT_SESSIONS + " = 1 AND (SELECT CAST(SETTING_VALUE"
+            + " AS INT) FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < %d";
 
     /** The last row change of this open, if this session is alone. */
-    private static final String SELECT_OPENED = "SELECT CASE WHEN COUNT(*) = 1 THEN (SELECT MAX(LAST_MODIFICATION)"
-            + " FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC') END FROM INFORMATION_SCHEMA.SESSIONS";
+    private static final String SELECT_OPENED = "SELECT CASE WHEN " + COUNT_SESSIONS + " = 1 THEN (SELECT"
+            + " MAX(LAST_MODIFICATION) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC') END";
 
     private static final List<Callable<Void>> sHeld = new ArrayList<Callable<Void>>();
 
