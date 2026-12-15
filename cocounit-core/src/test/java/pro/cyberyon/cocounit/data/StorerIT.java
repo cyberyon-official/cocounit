@@ -58,6 +58,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import pro.cyberyon.cocounit.Config;
@@ -241,11 +243,12 @@ public class StorerIT {
     }
 
     @Test
+    @EnabledOnOs(value = OS.WINDOWS, disabledReason = "only Windows keeps a file deleted while open, refusing every"
+            + " open; POSIX unlinks it at once, a missing lock file every other test already covers")
     public void aLockFileBeingDeletedTurnsNothingOff() throws Exception {
         Storer storer = new Storer(Config.createRootDir(folder));
         File lock = new File(folder, "cocounit.lock.db");
         Assertions.assertTrue(lock.createNewFile());
-        // Windows refuses every open of a file deleted while another handle is open.
         try (FileChannel deleting = FileChannel.open(lock.toPath(), StandardOpenOption.READ,
                 StandardOpenOption.DELETE_ON_CLOSE);
                 FileChannel reading = FileChannel.open(lock.toPath(), StandardOpenOption.READ)) {
