@@ -37,6 +37,7 @@ import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.AbstractSet;
 import java.util.ArrayList;
@@ -257,6 +258,40 @@ public class StorerIT {
         }
         storer.save("p.SavedTest", "", createDependencies(1));
 
+        Assertions.assertEquals(1, storer.load("p.SavedTest", "").size());
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+    }
+
+    @Test
+    public void commitsOfAnotherSessionDuringTheCompactionCheckTurnNothingOff() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        AtomicBoolean isSaving = new AtomicBoolean(true);
+        List<SQLException> failures = new ArrayList<SQLException>();
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE");
+                Statement statement = server.createStatement()) {
+            statement.execute("CREATE TABLE Scratch(v INT)");
+            statement.execute("INSERT INTO Scratch VALUES (0)");
+            Thread committer = new Thread(() -> {
+                try {
+                    while (isSaving.get()) {
+                        statement.executeUpdate("UPDATE Scratch SET v = v + 1");
+                    }
+                } catch (SQLException ex) {
+                    failures.add(ex);
+                }
+            });
+            committer.start();
+            try {
+                for (int i = 0; i < 300; i++) {
+                    storer.save("p.SavedTest", "", createDependencies(1));
+                }
+            } finally {
+                isSaving.set(false);
+                committer.join();
+            }
+        }
+
+        Assertions.assertEquals(new ArrayList<SQLException>(), failures);
         Assertions.assertEquals(1, storer.load("p.SavedTest", "").size());
         Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
     }
