@@ -44,18 +44,32 @@ class FakeMaven:
     fails when a source holds "syntax error". A tool keeps the sources it saw in
     `state.json`, and later runs only the test classes whose sources changed.
     A test class whose source holds "integration" runs only in a build to `verify`.
+    `jfr print` answers with the recording's own text, and fails on a name holding "unreadable".
     """
 
     def __init__(self):
         self.builds = []  # (log name, files before, files after, dates of the sources before)
         self.stopped = None  # artifact of a tool that stops every build
         self.blind = {}  # artifact of a tool: the test class it wrongly skips
+        self.recordings = {}  # log name: {file name: text} written in a recording folder
+        self.commands = {}  # log name: (command, JAVA_TOOL_OPTIONS)
         self.running = False
 
     def __call__(self, command, directory, log, environment):
+        log = Path(log)
+        if Path(command[0]).stem == "jfr":
+            recording = Path(command[-1])
+            failed = "unreadable" in recording.name
+            log.write_text("jfr: cannot read" if failed else recording.read_text(encoding="utf-8"), encoding="utf-8")
+            return int(failed), 1.0
         assert not self.running, "two builds overlap"
         self.running = True
-        directory, log = Path(directory), Path(log)
+        directory = Path(directory)
+        options = environment.get("JAVA_TOOL_OPTIONS", "")
+        self.commands[log.stem] = (command, options)
+        if folder := re.search(r"filename=(\S+)", options):
+            for name, text in self.recordings.get(log.stem, {}).items():
+                Path(folder[1], name).write_text(text, encoding="utf-8")
         assert " " not in directory.name, "a space in the folder of one tool alone"
         before, dates = self.files(directory), self.dates(directory)
         if "Probe" in command:
@@ -130,6 +144,32 @@ class FakeMaven:
         return "\n".join(lines)
 
 
+H2, APP = ("org/h2/store/FileStore", "java/net/URLClassLoader"), "sun/misc/Launcher$AppClassLoader"
+
+
+def fake_jdk(folder):
+    """A JDK whose `bin/jfr` `shutil.which` finds."""
+    jfr = folder / "jdk-with-jfr" / "bin" / ("jfr.exe" if os.name == "nt" else "jfr")
+    jfr.parent.mkdir(parents=True, exist_ok=True)
+    jfr.write_bytes(b"")
+    jfr.chmod(0o755)
+    return jfr.parents[1]
+
+
+def event(kind, *frames, truncated=False, **values):
+    """An event as 8u382's `jfr print --json` writes it; a frame is (class, class of its loader)."""
+    stack = {"truncated": truncated, "frames": [
+        {"method": {"type": {"name": name, "classLoader": loader and {"type": {"name": loader}, "name": None}}}}
+        for name, loader in frames]}
+    return {"type": kind, "values": {**values, "stackTrace": stack}}
+
+
+def recording(java_arguments, *events):
+    return json.dumps({"recording": {"events": [
+        {"type": "jdk.JVMInformation", "values": {"javaArguments": java_arguments, "jvmArguments": "-Dsecret=1"}},
+        *events]}})
+
+
 class Replays(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -151,13 +191,17 @@ class Replays(unittest.TestCase):
         git(self.source, "commit", "-q", "-m", subject)
         return git(self.source, "rev-parse", "HEAD")
 
-    def replay(self, reference, changes, rounds=2, **options):
-        """Replays with the fake Maven; returns the rows of results.csv."""
+    def replay(self, reference, changes, rounds=2, jdk="jdk", **options):
+        """Replays with the fake Maven; returns the rows of results.csv.
+
+        The JDK `jdk` has no `jfr`. `self.printed` stands for `print`, `self.environment` for the builds' one.
+        """
         results, probe = self.folder / "results", self.folder / "results" / "probe"
         (probe / "target" / "dependency").mkdir(parents=True)
         (probe / "target" / "dependency" / "org.jacoco.agent-1-runtime.jar").write_bytes(b"")
-        with mock.patch.object(bench, "run", self.maven), mock.patch("builtins.print"):
-            bench.replay(results, self.source, reference, changes, None, probe, [], {"JAVA_HOME": "jdk"},
+        self.environment = {"JAVA_HOME": str(jdk)}
+        with mock.patch.object(bench, "run", self.maven), mock.patch("builtins.print") as self.printed:
+            bench.replay(results, self.source, reference, changes, None, probe, [], self.environment,
                          [("Head commit", changes[-1][1])], rounds=rounds, **options)
         with open(results / "results.csv", encoding="utf-8", newline="") as rows:
             return list(csv.DictReader(rows))
@@ -943,6 +987,7 @@ class Replays(unittest.TestCase):
         table = (
             ("inside the checkout", inside, [], 8, "is inside the checkout"),
             ("a space", self.folder / "with space", [], 8, "holds a space"),
+            ("a comma", self.folder / "a,b", [], 8, "split on a comma"),
             ("not empty", full, [], 8, "is not an empty folder"),
             ("reference alone", outside, ["--reference", "a"], 8, "go together"),
             ("Java 21 in the reverse replay", outside, [], 21, "commons-lang needs a JDK 8, not Java 21"),
@@ -1038,6 +1083,144 @@ class Replays(unittest.TestCase):
                     self.run_main(str(directory), *arguments)
                 self.cleaned.assert_called_once_with(directory)
                 self.printed.assert_any_call(f"work folder: {directory}")
+
+    def profiled_replay(self, name, reference, changes, rounds=1, **options):
+        """Replays, then moves the results aside; returns results.md and the fake's builds and commands."""
+        self.maven.recordings, self.maven.commands = options.pop("recordings", {}), {}
+        self.maven.builds.clear()
+        rows = self.replay(reference, changes, rounds, **options)
+        text = (self.folder / "results" / "results.md").read_text(encoding="utf-8")
+        (self.folder / "results").rename(self.folder / name)
+        return rows, text
+
+    def breakdown_row(self, text, label):
+        [row] = [line[2:-2].split(" | ") for line in text.splitlines() if line.startswith(f"| {label}")]
+        return row[1:]
+
+    def test_two_profiled_first_runs_follow_the_last_timed_build(self):
+        start = self.commit("start", A="bug", ATest="1")
+        fix = self.commit("fix A", A="good")
+        reverse = bench.reversed_commits(self.source, fix, [("fix", fix, True)])
+        jdk, profiled = fake_jdk(self.folder), ["profiled-without-selection", "profiled-Cocounit"]
+
+        for mode, reference, changes in (("reverse", fix, reverse), ("forward", start, [("fix A", fix, None)])):
+            for rounds in (1, 2):
+                with self.subTest(mode, rounds=rounds):
+                    timed, _ = self.profiled_replay(f"{mode}-{rounds}-timed", reference, changes, rounds)
+                    rows, _ = self.profiled_replay(f"{mode}-{rounds}", reference, changes, rounds, jdk=jdk)
+                    builds, commands = self.maven.builds, self.maven.commands
+                    self.assertEqual([build[0] for build in builds[-2:]], profiled)
+                    self.assertEqual(rows, timed)
+                    self.assertEqual(self.environment, {"JAVA_HOME": str(jdk)})
+                    self.assertEqual([log for log, (_, options) in commands.items()
+                                      if "StartFlightRecording" in options], profiled)
+                    self.assertEqual(commands[profiled[0]][0], commands[profiled[1]][0])
+                    for log, before, _, _ in builds[-2:]:
+                        self.assertNotIn("state.json", before)
+                        options = commands[log][1]
+                        self.assertIn("disk=true", options)
+                        recordings = Path(re.search(r"filename=(\S+)", options)[1])
+                        self.assertTrue(recordings.is_absolute())
+                        self.assertEqual(recordings.as_posix().rsplit("/", 3)[1:],
+                                         ["logs", "recordings", log.removeprefix("profiled-")])
+
+        with self.subTest("STARTS alone"):
+            _, text = self.profiled_replay("starts", fix, reverse, jdk=jdk, tools=[bench.NONE, "STARTS"])
+            self.assertEqual([build[0] for build in self.maven.builds if build[0].startswith("profiled-")],
+                             profiled[:1])
+            self.assertIn("not profiled: Cocounit not chosen for this run", text)
+
+        with self.subTest("no jfr"):
+            _, text = self.profiled_replay("no-jfr", fix, reverse)
+            self.assertFalse([build for build in self.maven.builds if build[0].startswith("profiled-")])
+            self.assertIn("8u262", text)
+            self.assertIn("8u262", str(self.printed.call_args_list))
+
+    def test_the_breakdown_reads_each_category_per_side(self):
+        self.commit("start", A="bug", ATest="1")
+        fix = self.commit("fix A", A="good")
+        maven = recording("org.codehaus.plexus.classworlds.launcher.Launcher -B verify",
+                          event("jdk.ExecutionSample", H2), event("jdk.ExecutionSample", H2),
+                          event("jdk.FileWrite", H2, duration="PT0.5S", path="db.mv.db"),
+                          event("jdk.SocketRead", H2, duration="PT3S"), event("jdk.ClassLoad", duration="PT1M"),
+                          {"type": "jdk.GarbageCollection", "values": {"sumOfPauses": "PT0.5S"}})
+        other = recording("org.example.Server", event("jdk.ClassLoad", duration="PT100S"),
+                          event("jdk.ExecutionSample", H2))
+
+        def test_jvm(*extra, truncated=False):
+            return recording(
+                f"{self.folder}/surefirebooter1.jar", *extra,
+                event("jdk.ExecutionSample", ("pro/cyberyon/cocounit/core/Agent", APP), truncated=truncated),
+                event("jdk.ExecutionSample", ("org/h2/engine/Session", APP)),
+                event("jdk.ExecutionSample", ("java/lang/Thread", None)),
+                event("jdk.SocketRead", H2, duration="PT2S"), event("jdk.FileRead", duration="PT10S", path=None),
+                event("jdk.FileRead", ("java/io/FileInputStream", None), duration="PT1.5S", path="a.txt"),
+                event("jdk.ClassLoad", duration="PT0.5S"),
+                {"type": "jdk.GarbageCollection", "values": {"sumOfPauses": "PT0.25S"}})
+
+        side = {"maven.jfr": maven, "test-1.jfr": test_jvm(), "test-2.jfr": test_jvm(), "other.jfr": other}
+        _, text = self.profiled_replay("results-read", fix, bench.reversed_commits(self.source, fix, [
+            ("fix", fix, True)]), jdk=fake_jdk(self.folder), recordings={
+            "profiled-without-selection": side,
+            "profiled-Cocounit": {**side, "test-2.jfr": test_jvm({"type": "jdk.DataLoss", "values": {}},
+                                                                 truncated=True)}})
+
+        test_column = ["not conclusive (2 of 6 samples)", "4.0 s waited; not conclusive (0 of 6 samples)", "1.0",
+                       "0.5", "3.0"]
+        maven_column = ["not conclusive (0 of 2 samples)", "0.5 s waited; not conclusive (2 of 2 samples)", "60.0",
+                        "0.5", "0.0"]
+        for label, without, cocounit in [
+                *zip(("Cocounit's code", "Database", "Class loading", "Garbage collection", "Waiting for the disk"),
+                     zip(test_column, maven_column), zip(test_column, maven_column)),
+                ("Samples with cut stacks", ("none", "none"), ("1", "none")),
+                ("Lost data", ("none", "none"), ("1", "none")),
+                ("Recordings read", ("4 of 4 files", ""), ("4 of 4 files", ""))]:
+            with self.subTest(label):
+                self.assertEqual(self.breakdown_row(text, label), [*without, *cocounit])
+
+    def test_the_breakdown_says_how_it_counts_and_what_it_misses(self):
+        self.commit("start", A="bug", ATest="1")
+        fix = self.commit("fix A", A="good")
+        changes = bench.reversed_commits(self.source, fix, [("fix", fix, True)])
+        maven = recording(f"{self.folder}/plexus-classworlds.jar org.codehaus.plexus.classworlds.launcher.Launcher",
+                          event("jdk.ClassLoad", duration="PT1S"))
+        thin = recording(f"@{self.folder}/args org.apache.maven.surefire.booter.ForkedBooter",
+                         *[event("jdk.ExecutionSample", ("x/Y", APP))] * 99)
+        self.maven.stopped = "cocounit-maven-plugin"
+        jdk, never_zero = fake_jdk(self.folder), "not measured (build failed ("
+
+        _, text = self.profiled_replay("thin", fix, changes, jdk=jdk, recordings={"profiled-without-selection": {
+            "maven.jfr": maven, "test.jfr": thin, "unreadable.jfr": "broken"}})
+
+        printed = str(self.printed.call_args_list)
+        self.assertTrue(self.breakdown_row(text, "Cocounit's code")[0].startswith("not conclusive (0 of 99 samples"))
+        self.assertEqual(self.breakdown_row(text, "Recordings read")[0], "2 of 3 files")
+        for part in (str(Path("logs", "recordings")).replace("\\", "\\\\"), "unread-", "jfr exited with 1",
+                     "profiled-Cocounit.log"):
+            self.assertIn(part, printed)
+        for label in ("Cocounit's code", "Database", "Class loading", "Garbage collection", "Waiting for the disk",
+                      "Samples with cut stacks", "Lost data", "Recordings read"):
+            self.assertTrue(all(cell.startswith(never_zero) for cell in self.breakdown_row(text, label)[2:]))
+        for sentence in ("measured", "estimated from samples", "must not be added up", "under 1 ms", "antivirus",
+                         "logs/recordings"):
+            self.assertIn(sentence, text)
+        self.assertNotIn(str(self.folder), text)
+        self.assertNotIn(self.folder.as_posix(), text)
+        self.assertNotIn("-Dsecret=", text)
+
+        with self.subTest("no test JVM recording"):
+            _, text = self.profiled_replay("no-test-jvm", fix, changes, jdk=jdk, recordings={
+                "profiled-without-selection": {"maven.jfr": maven, "unreadable.jfr": "broken"}})
+            self.assertEqual(self.breakdown_row(text, "Recordings read")[0], "1 of 2 files")
+            for label in ("Cocounit's code", "Database", "Class loading", "Waiting for the disk", "Lost data"):
+                self.assertEqual(self.breakdown_row(text, label)[0], "not measured (no readable test JVM recording)")
+            self.assertEqual(self.breakdown_row(text, "Class loading")[1], "1.0")
+            printed = str(self.printed.call_args_list)
+            self.assertIn("no readable test JVM recording", printed)
+            self.assertIn("profiled-without-selection.log", printed)
+
+        for document in ("README.md", ".claude/skills/benchmark/SKILL.md", "CONTEXT.md"):
+            self.assertIn("profiled build", (bench.ROOT / document).read_text(encoding="utf-8").lower())
 
     def test_the_bench_stays_out_of_every_build(self):
         found = counted_sites(lambda text: text.count("bench.py") + text.count("bench/probe"),

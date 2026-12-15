@@ -90,6 +90,10 @@ _Avoid_: baseline, full build
 The lines each test class goes through, recorded by the bench in a separate build with one JVM per test class and no compared tool.
 _Avoid_: coverage
 
+**Profiled build**:
+One of the two untimed builds the bench makes after its last timed build: a first run of the reference commit, without selection or with Cocounit, recorded by Flight Recorder to show where the test time goes.
+_Avoid_: profile run, profiling build
+
 **Dependent test class**:
 In the bench, a test class the execution trace sees in a changed source file, or one that is itself new or changed.
 

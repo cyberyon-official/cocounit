@@ -501,15 +501,33 @@ tells files apart, not sources: installing one commit twice can give two
 values. Compare the medians, and the gap between minimum and maximum: a
 difference smaller than that gap proves little.
 
+After its last timed build, the bench always makes two profiled builds:
+the reference commit once more without selection, then with Cocounit,
+each a first run from a fresh clone, recorded by Java Flight Recorder.
+Neither shows in the timed figures or in `results.csv`. When the tools
+chosen leave Cocounit out, only the first is made. `results.md` then
+ends with "Where the test time goes": for each side, Cocounit's code, its
+database, class loading, garbage collection and waiting for the disk,
+with the test JVMs added together and Maven's JVM apart. A measured
+figure is a sum of recorded durations, in seconds; an estimated one is a
+share of the execution samples, given with their count, and reads "not
+conclusive" under 100 samples. The categories overlap: never add them
+up. Waits under 1 ms are not seen, and an antivirus only shows as
+abnormally long reads and writes. A missing figure reads "not measured"
+with its reason. A JDK without Flight Recorder, such as Java 8 before
+8u262, makes no profiled build, and the bench says so.
+
 The folder named first is optional. Without it, the bench works in
 `bench/target/<project>-<date-time>`, which Git ignores, and prints its
 path. A folder you name must be new or empty, outside the checkout or
-under `bench/target`, with no space in its path. While the bench runs,
+under `bench/target`, with no space or comma in its path. While the bench runs,
 the folder holds the clones, their builds and a Maven repository. When
 the run ends, on success, on a failure or on Ctrl+C, the bench deletes
 them itself. It keeps `results.md` to read, `results.csv` with one row
 per build, the build logs in `logs/`, `probe.log` and
-`maven-version.log`. A file it cannot delete, such as a jar a JVM still
+`maven-version.log`. The recordings of the profiled builds stay in
+`logs/recordings/`: they hold machine paths, environment variables and
+JVM arguments, so check them before sharing them. A file it cannot delete, such as a jar a JVM still
 locks, is named in one line at the end of the run. Only Maven itself goes elsewhere: the
 wrapper keeps it in `~/.m2/wrapper`.
 

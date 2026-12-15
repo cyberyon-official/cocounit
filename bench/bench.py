@@ -16,11 +16,13 @@ enable LongPathsEnabled first. The Maven wrapper keeps Maven itself in
 Standard library only. The README section "Compare with other tools" says more.
 """
 import argparse
+import contextlib
 import csv
 import datetime
 import enum
 import filecmp
 import hashlib
+import json
 import os
 import platform
 import posixpath
@@ -32,6 +34,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ElementTree
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -751,7 +754,8 @@ def names(test_classes, observable=True):
     return f"not observable; seen: {listed}" if listed else "not observable"
 
 
-def write_results(directory, facts, changes, builds, exposures, previous, rounds=ROUNDS, not_run=frozenset()):
+def write_results(directory, facts, changes, builds, exposures, previous, rounds=ROUNDS, not_run=frozenset(),
+                  breakdown=()):
     judged = judge_all(changes, builds, exposures, previous, rounds)
     write_csv(directory / "results.csv", judged, builds, exposures)
     forward = changes[0][2] is None
@@ -768,7 +772,7 @@ def write_results(directory, facts, changes, builds, exposures, previous, rounds
     if with_integration:
         lines += ["Integration test classes not run, because each fails here without selection at the pinned commit: "
                   + (cell(" ".join(sorted(not_run))) or "none"), ""]
-    lines += ["## Changes", ""] + changes_table(judged, builds, exposures, forward)
+    lines += ["## Changes", ""] + changes_table(judged, builds, exposures, forward) + list(breakdown)
     (directory / "results.md").write_text("\n".join(lines), encoding="utf-8", newline="\n",
                                           errors="backslashreplace")
 
@@ -888,6 +892,178 @@ def levels_cells(results, reached, integration=frozenset()):
             names(merged("gap") - apart, observable), names(apart)]
 
 
+# Profiled builds
+
+WAIT_THRESHOLD_MS = 1
+CONCLUSIVE_SAMPLES = 100
+TEST_JVM, MAVEN_JVM = "test JVM", "Maven's JVM"
+WAIT_EVENTS = ("jdk.FileRead", "jdk.FileWrite", "jdk.FileForce", "jdk.SocketRead", "jdk.SocketWrite")
+RECORDED_EVENTS = ",".join(["jdk.JVMInformation", "jdk.ExecutionSample", "jdk.ClassLoad", "jdk.GarbageCollection",
+                            "jdk.DataLoss", *WAIT_EVENTS])
+RECORDING_SETTINGS = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<configuration version="2.0">\n'
+    '<event name="jdk.JVMInformation"><setting name="enabled">true</setting>'
+    '<setting name="period">beginChunk</setting></event>\n'
+    '<event name="jdk.ExecutionSample"><setting name="enabled">true</setting>'
+    '<setting name="period">20 ms</setting></event>\n'
+    '<event name="jdk.ClassLoad"><setting name="enabled">true</setting><setting name="stackTrace">false</setting>'
+    '<setting name="threshold">0 ms</setting></event>\n'
+    '<event name="jdk.GarbageCollection"><setting name="enabled">true</setting>'
+    '<setting name="threshold">0 ms</setting></event>\n'
+    '<event name="jdk.DataLoss"><setting name="enabled">true</setting></event>\n'
+    + "".join(f'<event name="{name}"><setting name="enabled">true</setting><setting name="stackTrace">true</setting>'
+              f'<setting name="threshold">{WAIT_THRESHOLD_MS} ms</setting></event>\n' for name in WAIT_EVENTS)
+    + "</configuration>\n")
+# Java's Duration.toString, as `jfr print --json` writes every duration.
+DURATION = re.compile(r"PT(?:(-?\d+)H)?(?:(-?\d+)M)?(?:(-?\d+(?:\.\d+)?)S)?")
+PROFILE_READING = [
+    "Each side is one more first run of the reference commit, from a fresh clone, made after the timed builds. "
+    "Neither enters any other table.",
+    "Measured: a sum of recorded durations. Estimated from samples: a share of the execution samples, given with "
+    f"their count. Under {CONCLUSIVE_SAMPLES} samples, a share is not conclusive.",
+    "The categories overlap and must not be added up: Cocounit instruments classes while they load, and nested "
+    "class loads count once per level.",
+    "The test JVMs are added together. JVMs that the tests start are left out.",
+    "The database is Cocounit's own H2, never the project's. A test JVM's waits on it, served by Maven's JVM, "
+    "count as database time, not disk time. Maven's JVM counts its file waits only.",
+    f"Disk and database waits under {WAIT_THRESHOLD_MS} ms are not seen. The disk figure leaves out reads with no "
+    "file path, such as a test JVM waiting for Maven's orders.",
+    "An antivirus is never named: it only shows as abnormally long reads and writes.",
+    "The recordings, kept in logs/recordings, hold machine paths, environment variables and JVM arguments: "
+    "check them before sharing them.",
+]
+
+
+def figures(events):
+    """Returns the kind of one recording's JVM, None for a JVM a test started, and its counts."""
+    def seconds(duration):
+        found = DURATION.fullmatch(duration or "")
+        if not found:
+            raise ValueError(f"not a duration: {duration}")
+        hours, minutes, rest = found.groups()
+        return int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(rest or 0)
+
+    kind, counts = None, Counter()
+    for event in events:
+        name, values = event["type"], event["values"]
+        stack = values.get("stackTrace") or {}
+        types = [frame["method"]["type"] for frame in stack.get("frames") or () if frame]
+        # Storer.getDriverLoader()'s loader; the project's H2 has another.
+        database = any(found.get("name", "").startswith("org/h2/") and (
+            (found.get("classLoader") or {}).get("type") or {}).get("name") == "java/net/URLClassLoader"
+                       for found in types)
+        if name == "jdk.JVMInformation":
+            arguments = values.get("javaArguments") or ""
+            if "classworlds" in arguments:
+                kind = MAVEN_JVM
+            elif "surefirebooter" in arguments or "ForkedBooter" in arguments:
+                kind = TEST_JVM
+        elif name == "jdk.ExecutionSample":
+            counts["samples"] += 1
+            counts["Cocounit samples"] += any(found.get("name", "").startswith("pro/cyberyon/cocounit/")
+                                              for found in types)
+            counts["database samples"] += database
+            counts["cut stacks"] += bool(stack.get("truncated"))
+        elif name == "jdk.ClassLoad":
+            counts["class loading"] += seconds(values["duration"])
+        elif name == "jdk.GarbageCollection":
+            counts["garbage collection"] += seconds(values["sumOfPauses"])
+        elif name == "jdk.DataLoss":
+            counts["lost data"] += 1
+        elif database:
+            counts["database sockets" if name.startswith("jdk.Socket") else "database files"] += seconds(
+                values["duration"])
+        elif name.startswith("jdk.File") and values.get("path"):
+            counts["disk"] += seconds(values["duration"])
+    return kind, counts
+
+
+def profile(directory, source, reference, surefire, arguments, environment, phase, tools):
+    """Makes the profiled builds of the reference; returns the breakdown as Markdown lines."""
+    lines = ["## Where the test time goes", ""]
+    jfr = shutil.which("jfr", path=str(Path(environment["JAVA_HOME"], "bin")))
+    if not jfr:
+        message = ("No profiled build: the JDK of this run has no Flight Recorder (no bin/jfr). "
+                   "Name a JDK 8u262 or later with --jdk to see where the test time goes.")
+        print(message, flush=True)
+        return lines + [message, ""]
+
+    def share(part, samples):
+        counted = f"{part} of {samples} samples"
+        return f"not conclusive ({counted})" if samples < CONCLUSIVE_SAMPLES else f"{part / samples:.0%} ({counted})"
+
+    work, recordings, settings = directory / "profiled", directory / "logs" / "recordings", directory / "profile.jfc"
+    settings.write_text(RECORDING_SETTINGS, encoding="utf-8")
+    reading = {name: value for name, value in environment.items() if name != "JAVA_TOOL_OPTIONS"}
+    rows = [[label] for label in (
+        "Cocounit's code (estimated from samples)", "Database (measured waits, s; estimated from samples)",
+        "Class loading (measured, s)", "Garbage collection pauses (measured, s)",
+        "Waiting for the disk (measured, s)", "Samples with cut stacks", "Lost data", "Recordings read")]
+    for tool in (NONE, "Cocounit"):
+        if tool not in tools:
+            for row in rows:
+                row += ["not profiled: Cocounit not chosen for this run"] * 2
+            continue
+        folder = folder_name(tool)
+        clone_folder, kept, log = work / folder, recordings / folder, directory / "logs" / f"profiled-{folder}.log"
+        # Absolute and existing, else JVMs write elsewhere or overwrite.
+        kept.mkdir(parents=True)
+        clone(source, clone_folder)
+        put(clone_folder, reference, tool, surefire)
+        options = (f"-XX:StartFlightRecording=disk=true,settings={settings.as_posix()},dumponexit=true,maxsize=0,"
+                   f"filename={kept.as_posix()} {environment.get('JAVA_TOOL_OPTIONS', '')}")
+        made = build(clone_folder, tool, arguments, {**environment, "JAVA_TOOL_OPTIONS": options.strip()}, log,
+                     frozenset(), phase)
+        if made.verdict == Verdict.FAILED:
+            print(f"profiled build, {tool}: {outcome(made)}: see {log}", flush=True)
+            for row in rows:
+                row += [f"not measured ({outcome(made)})"] * 2
+            continue
+        files, sums, read = sorted(kept.glob("*.jfr")), {}, 0
+        for number, recording in enumerate(files):
+            output, unread = work / f"{folder}-{number}.json", kept / f"unread-{number}.txt"
+            try:
+                code, _ = run([jfr, "print", "--json", "--stack-depth", "64", "--events", RECORDED_EVENTS,
+                               str(recording)], work, output, reading)
+                if code:
+                    raise ChildProcessError(f"jfr exited with {code}")
+                kind, counts = figures(
+                    json.loads(output.read_text(encoding="utf-8", errors="replace"))["recording"]["events"])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, MemoryError) as error:
+                where = ""
+                if output.exists():
+                    shutil.move(output, unread)
+                    where = f": see {unread}"
+                print(f"profiled build, {tool}: {recording.name} not read ({type(error).__name__}: {error}){where}",
+                      flush=True)
+                continue
+            # A locked file stays; `clean` deletes profiled/ at the end.
+            with contextlib.suppress(OSError):
+                output.unlink()
+            read += 1
+            if kind:
+                sums[kind] = sums.get(kind, Counter()) + counts
+        shutil.rmtree(clone_folder, ignore_errors=True)
+        for kind in (TEST_JVM, MAVEN_JVM):
+            counts = sums.get(kind, Counter())
+            database = counts["database files"] + (counts["database sockets"] if kind == TEST_JVM else 0)
+            column = [share(counts["Cocounit samples"], counts["samples"]),
+                      f"{seconds_text(database)} s waited; {share(counts['database samples'], counts['samples'])}",
+                      *map(seconds_text, (counts["class loading"], counts["garbage collection"], counts["disk"])),
+                      counts["cut stacks"] or "none", counts["lost data"] or "none"]
+            if kind not in sums:
+                print(f"profiled build, {tool}: no readable {kind} recording: see {log}", flush=True)
+                column = [f"not measured (no readable {kind} recording)"] * len(column)
+            column.append(f"{read} of {len(files)} files" if kind == TEST_JVM else "")
+            for row, text in zip(rows, column):
+                row.append(text)
+    print(f"the recordings in {recordings} hold machine paths, environment variables and JVM arguments: "
+          "check them before sharing them", flush=True)
+    return (lines + table(["Category", "Without selection, test JVMs", "Without selection, Maven's JVM",
+                           "Cocounit, test JVMs", "Cocounit, Maven's JVM"], rows)
+            + [f"- {sentence}" for sentence in PROFILE_READING] + [""])
+
+
 # Replay
 
 def replay(directory, source, reference, changes, surefire, probe_directory, arguments, environment, facts,
@@ -965,6 +1141,8 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
                         restore(recorded / folder_name(tool), live / folder_name(tool))
                     build_commit(live / folder_name(tool), commit, tool, step)
             write_results(directory, facts, changes, builds, exposures, previous, rounds, not_run)
+    breakdown = profile(directory, source, reference, surefire, arguments, environment, phase, tools)
+    write_results(directory, facts, changes, builds, exposures, previous, rounds, not_run, breakdown)
 
 
 # Command line
@@ -1036,8 +1214,9 @@ def parse_arguments(arguments, now=datetime.datetime.now):
                          or work / f"{options.project or 'repository'}-{now():%Y%m%d-%H%M%S}").resolve()
     if options.directory.is_relative_to(ROOT) and not options.directory.is_relative_to(work):
         parser.error(f"{options.directory} is inside the checkout: name a folder outside {ROOT} or under {work}")
-    if re.search(r"\s", str(options.directory)):
-        parser.error(f"{options.directory} holds a space, which the agents of Cocounit and Ekstazi cannot load from: "
+    if re.search(r"[\s,]", str(options.directory)):
+        parser.error(f"{options.directory} holds a space or a comma: the agents of Cocounit and Ekstazi cannot load "
+                     "from a space, and the recording options of the profiled builds split on a comma: "
                      "name a folder without one")
     if options.directory.exists() and (not options.directory.is_dir() or any(options.directory.iterdir())):
         parser.error(f"{options.directory} is not an empty folder: name a new one")
