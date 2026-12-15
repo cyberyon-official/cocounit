@@ -427,7 +427,7 @@ build without test selection on real commits. It needs Python 3.10 or
 later, Git, network access and a JDK 8, and is part of no build:
 
 ```sh
-JAVA_HOME=/path/to/jdk8 python3 bench/bench.py ../bench-results
+JAVA_HOME=/path/to/jdk8 python3 bench/bench.py
 ```
 
 It takes eleven merged changes out of Commons Lang 3.8.1, one at a
@@ -501,11 +501,17 @@ tells files apart, not sources: installing one commit twice can give two
 values. Compare the medians, and the gap between minimum and maximum: a
 difference smaller than that gap proves little.
 
-The folder must be new or empty, outside the checkout, with no space in
-its path. It receives `results.md` to read, `results.csv` with one row
-per build, and the clones, the logs and a Maven repository, which you
-can delete. Only Maven itself goes elsewhere: the wrapper keeps it in
-`~/.m2/wrapper`.
+The folder named first is optional. Without it, the bench works in
+`bench/target/<project>-<date-time>`, which Git ignores, and prints its
+path. A folder you name must be new or empty, outside the checkout or
+under `bench/target`, with no space in its path. While the bench runs,
+the folder holds the clones, their builds and a Maven repository. When
+the run ends, on success, on a failure or on Ctrl+C, the bench deletes
+them itself. It keeps `results.md` to read, `results.csv` with one row
+per build, the build logs in `logs/`, `probe.log` and
+`maven-version.log`. A file it cannot delete, such as a jar a JVM still
+locks, is named in one line at the end of the run. Only Maven itself goes elsewhere: the
+wrapper keeps it in `~/.m2/wrapper`.
 
 ## Release
 

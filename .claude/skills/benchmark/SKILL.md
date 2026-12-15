@@ -8,7 +8,9 @@ description: Prepare and run Cocounit benchmarks on a Maven project, compare sel
 Use this skill to measure Cocounit on a Maven project or compare test
 selection tools. The existing harness is `bench/bench.py`; its options
 and baseline behavior are described in the README's "Compare with other
-tools" section.
+tools" section. Its work folder is optional: by default it is a dated
+folder under `bench/target`. On Windows, `LongPathsEnabled` still comes
+first, since that default path is long.
 
 ## 1. Define scope and protect data
 
@@ -128,6 +130,7 @@ baseline; distinguish test classes, test methods and test duration.
 Identify steps not run, partial coverage and uncertainty. Do not infer a
 general absence of false negatives from a sample.
 
-Keep artifacts in the agreed locations. Clean up only temporary files
-created for the run, after checking their paths; never delete existing
-data or work.
+Keep artifacts in the agreed locations. The harness deletes its own
+clones, builds and Maven repository when a run ends, and keeps the
+results and logs. Clean up only other temporary files created for the
+run, after checking their paths; never delete existing data or work.

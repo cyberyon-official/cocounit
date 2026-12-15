@@ -1,6 +1,10 @@
 """Guards on the repo's own docs — the rules CLAUDE.md states, checked by machine."""
+import os
 import re
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
 from _repo import ROOT, assert_listed_exactly, counted_sites, exists, files, path_like, prose_lines, read, rel
 
@@ -111,6 +115,28 @@ class Adrs(unittest.TestCase):
                               ["cocounit-maven-plugin/src/main/java/**/*.java",
                                "cocounit-core/src/main/java/pro/cyberyon/cocounit/check/AffectedChecker.java"])
         assert_listed_exactly(self, found, [])
+
+
+class FileWalk(unittest.TestCase):
+    def test_the_guards_never_read_the_bench_work_folders(self):
+        work = ROOT / "bench" / "target"
+        work.mkdir(parents=True, exist_ok=True)
+        clone = Path(tempfile.mkdtemp(dir=work))
+        self.addCleanup(shutil.rmtree, clone)
+        (clone / "README.md").write_text("[gone](nowhere.md)\n", encoding="utf-8")
+        (clone / "pom.xml").write_text("<project>bench.py</project>\n", encoding="utf-8")
+
+        listed = files("**/*.md", "**/pom.xml")
+        for planted in ("README.md", "pom.xml"):
+            self.assertNotIn(clone / planted, listed)
+            self.assertIn(ROOT / planted, listed)
+
+    def test_the_guards_still_read_a_new_untracked_file(self):
+        handle, name = tempfile.mkstemp(suffix=".md", dir=ROOT)
+        os.close(handle)
+        self.addCleanup(os.remove, name)
+
+        self.assertIn(Path(name), files("*.md"))
 
 
 if __name__ == "__main__":

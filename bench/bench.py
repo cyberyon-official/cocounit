@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Compares test selection tools on replayed commits of a Maven project.
 
-  python3 bench/bench.py <directory>
+  python3 bench/bench.py [<directory>]
       reverse replay: eleven merged changes taken out of Commons Lang
-  python3 bench/bench.py <directory> --project digiwf-core --tool Cocounit --tool STARTS
+  python3 bench/bench.py [<directory>] --project digiwf-core --tool Cocounit --tool STARTS
       reverse replay of a multi-module project (or xs2a), with the named tools
-  python3 bench/bench.py <directory> --repository <url> --reference <commit> --branch <name>
+  python3 bench/bench.py [<directory>] --repository <url> --reference <commit> --branch <name>
       forward replay: each commit of the branch after the reference
 
-Results, logs, clones and a Maven repository go under <directory>; the Maven
-wrapper keeps Maven itself in ~/.m2/wrapper.
+<directory> defaults to bench/target/<project>-<date-time>. Results, logs,
+clones and a Maven repository go under it; at the end, however the run ends,
+only the results and the logs stay, with no manual deletion. On Windows,
+enable LongPathsEnabled first. The Maven wrapper keeps Maven itself in
+~/.m2/wrapper.
 Standard library only. The README section "Compare with other tools" says more.
 """
 import argparse
 import csv
+import datetime
 import enum
 import filecmp
 import hashlib
@@ -22,8 +26,10 @@ import platform
 import posixpath
 import re
 import shutil
+import stat
 import statistics
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -33,6 +39,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 ROUNDS = 3
 NONE = "without selection"
+KEPT = {"results.md", "results.csv", "logs", "probe.log", "maven-version.log"}
 
 
 def tool_row(group, artifact, version, seen_goal, bound_goals=(), configuration="", command=("test",)):
@@ -198,7 +205,8 @@ def run(command, directory, log, environment):
 
 def maven(directory, log, environment, *arguments):
     wrapper = ROOT / ("mvnw.cmd" if os.name == "nt" else "mvnw")
-    return run([str(wrapper), *arguments], directory, log, environment)
+    # Else Maven walks up to Cocounit's own .mvn.
+    return run([str(wrapper), *arguments], directory, log, {**environment, "MAVEN_BASEDIR": str(directory)})
 
 
 def read_log(log):
@@ -221,7 +229,7 @@ def java_version(jdk):
 def build_environment(jdk, java):
     """The same environment for every build, free of the maintainer's own options."""
     environment = {name: value for name, value in os.environ.items()
-                   if name not in ("MAVEN_OPTS", "MAVEN_ARGS", "JAVA_TOOL_OPTIONS")}
+                   if name not in ("MAVEN_OPTS", "MAVEN_ARGS", "MAVEN_BASEDIR", "JAVA_TOOL_OPTIONS")}
     environment["JAVA_HOME"] = str(jdk)
     if java >= 11:
         environment["JAVA_TOOL_OPTIONS"] = "-Djdk.attach.allowAttachSelf=true"
@@ -979,9 +987,11 @@ def environment_facts(version_text, java):
                         f"{os.cpu_count()} processors")]
 
 
-def parse_arguments(arguments):
+def parse_arguments(arguments, now=datetime.datetime.now):
     parser = argparse.ArgumentParser(description="Compare test selection tools on replayed commits.")
-    parser.add_argument("directory", type=Path, help="new or empty folder for the results, outside the checkout")
+    parser.add_argument("directory", type=Path, nargs="?",
+                        help="new or empty folder for the results, outside the checkout or under bench/target "
+                             "(default: bench/target/<project>-<date-time>)")
     parser.add_argument("--project", choices=PROJECTS, help="pinned project to replay (default: commons-lang)")
     parser.add_argument("--tool", action="append", choices=list(TOOLS)[1:],
                         help="tool to compare, repeatable (default: all)")
@@ -1010,20 +1020,25 @@ def parse_arguments(arguments):
     if options.cocounit and options.cocounit.endswith("-SNAPSHOT") and not options.cocounit_repository:
         parser.error(f"--cocounit {options.cocounit}: a snapshot can change during the replay, "
                      "name the Maven repository folder that holds it with --cocounit-repository")
-    options.directory = options.directory.resolve()
     forward = (options.repository, options.reference, options.branch)
     if any(forward) and not all(forward):
         parser.error("--repository, --reference and --branch go together")
     if options.project and options.repository:
         parser.error("--project replays a pinned project: leave it out to replay --repository")
+    if not options.repository:
+        options.project = options.project or "commons-lang"
     if options.repository and "://" in options.repository:
         address = urlsplit(options.repository)
         if address.password or (address.username and address.scheme != "ssh"):
             parser.error("--repository holds credentials, which the replayed builds could read: remove them")
-    if options.directory.is_relative_to(ROOT):
-        parser.error(f"{options.directory} is inside the checkout: name a folder outside {ROOT}")
+    work = ROOT / "bench" / "target"
+    options.directory = (options.directory
+                         or work / f"{options.project or 'repository'}-{now():%Y%m%d-%H%M%S}").resolve()
+    if options.directory.is_relative_to(ROOT) and not options.directory.is_relative_to(work):
+        parser.error(f"{options.directory} is inside the checkout: name a folder outside {ROOT} or under {work}")
     if re.search(r"\s", str(options.directory)):
-        parser.error(f"{options.directory} holds a space, which the agents of Cocounit and Ekstazi cannot load from")
+        parser.error(f"{options.directory} holds a space, which the agents of Cocounit and Ekstazi cannot load from: "
+                     "name a folder without one")
     if options.directory.exists() and (not options.directory.is_dir() or any(options.directory.iterdir())):
         parser.error(f"{options.directory} is not an empty folder: name a new one")
     if not options.jdk:
@@ -1031,7 +1046,6 @@ def parse_arguments(arguments):
     options.jdk = Path(options.jdk).resolve()
     options.java = java_version(options.jdk)
     if not options.repository:
-        options.project = options.project or "commons-lang"
         needed = PROJECTS[options.project].java
         if options.java != needed:
             parser.error(f"{options.project} needs a JDK {needed}, not Java {options.java}: "
@@ -1051,84 +1065,120 @@ def cocounit_files(repository, version):
     return files
 
 
+def clean(directory):
+    """Deletes all but `KEPT` from `directory`, names on stderr what stays; never raises."""
+    def retry(function, path, _):
+        if function not in (os.unlink, os.rmdir):
+            return
+        try:
+            # Git writes its objects read-only, which Windows will not delete.
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)
+            function(path)
+        except OSError:
+            pass
+
+    handler = {"onexc": retry} if sys.version_info >= (3, 12) else {"onerror": retry}
+    for entry in directory.iterdir():
+        if entry.name in KEPT:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, **handler)
+        else:
+            retry(os.unlink, entry, None)
+    left = []
+    for folder, folders, names in os.walk(directory):
+        if Path(folder) == directory:
+            folders[:] = [name for name in folders if name not in KEPT]
+            names = [name for name in names if name not in KEPT]
+        left += [os.path.join(folder, name) for name in names]
+    if left:
+        print(f"could not delete: {', '.join(left)}", file=sys.stderr)
+
+
 def main(arguments=None):
     options = parse_arguments(arguments)
     directory, forward = options.directory, bool(options.repository)
     directory.mkdir(parents=True, exist_ok=True)
-    local_repository = directory / "repository"
-    if options.cocounit:
-        TOOLS["Cocounit"] = cocounit_row(options.cocounit)
-    cocounit_version = TOOLS["Cocounit"][-1]
-    if options.cocounit_repository:
-        for chosen, copied in zip(cocounit_files(options.cocounit_repository, cocounit_version),
-                                  cocounit_files(local_repository, cocounit_version)):
-            try:
-                content = chosen.read_bytes()
-            except OSError as error:
-                raise SystemExit(f"Cocounit {cocounit_version} is not complete in {options.cocounit_repository} "
-                                 f"({error}): install it there with Maven, then name a new result folder") from error
-            if chosen.suffix == ".xml":
-                # Maven prefers a later snapshot from a declared repository.
-                content = re.sub(rb"(pdated>)\d+", rb"\g<1>99991231235959", content)
-            copied.parent.mkdir(parents=True, exist_ok=True)
-            copied.write_bytes(content)
-    source, probe_directory = directory / "source", directory / "probe"
-    project = None if forward else PROJECTS[options.project]
-    repository = project.repository if project else options.repository
-    git(".", "clone", "-q", "--no-checkout", "--", repository, str(source))
-    if project:
-        reference, changes = project.commit, reversed_commits(source, project.commit, project.changes)
-        surefire, mirrored = options.surefire or project.surefire, project.mirrored
-        phase, rounds = project.phase, options.rounds or project.rounds
-        project_options = project.options + options.maven_option
-        repeated = "1 round, two builds without selection for each change" if rounds == 1 else f"{rounds} rounds"
-        replayed = f"reverse, {len(changes)} changes one at a time, {repeated}"
-    else:
-        reference, changes = first_parent_commits(source, options.reference, options.branch)
-        surefire, mirrored = options.surefire, ""
-        phase, rounds, project_options = "test", options.rounds or 1, options.maven_option
-        replayed = (f"forward, {len(changes)} commits of {options.branch}, "
-                    f"{rounds} {'round' if rounds == 1 else 'rounds'}")
-    tools = [tool for tool in TOOLS if tool == NONE or not options.tool or tool in options.tool]
+    print(f"work folder: {directory}")
+    try:
+        local_repository = directory / "repository"
+        if options.cocounit:
+            TOOLS["Cocounit"] = cocounit_row(options.cocounit)
+        cocounit_version = TOOLS["Cocounit"][-1]
+        if options.cocounit_repository:
+            for chosen, copied in zip(cocounit_files(options.cocounit_repository, cocounit_version),
+                                      cocounit_files(local_repository, cocounit_version)):
+                try:
+                    content = chosen.read_bytes()
+                except OSError as error:
+                    raise SystemExit(f"Cocounit {cocounit_version} is not complete in {options.cocounit_repository} "
+                                     f"({error}): install it there with Maven, then name a new result folder"
+                                     ) from error
+                if chosen.suffix == ".xml":
+                    # Maven prefers a later snapshot from a declared repository.
+                    content = re.sub(rb"(pdated>)\d+", rb"\g<1>99991231235959", content)
+                copied.parent.mkdir(parents=True, exist_ok=True)
+                copied.write_bytes(content)
+        source, probe_directory = directory / "source", directory / "probe"
+        project = None if forward else PROJECTS[options.project]
+        repository = project.repository if project else options.repository
+        git(".", "clone", "-q", "--no-checkout", "--", repository, str(source))
+        if project:
+            reference, changes = project.commit, reversed_commits(source, project.commit, project.changes)
+            surefire, mirrored = options.surefire or project.surefire, project.mirrored
+            phase, rounds = project.phase, options.rounds or project.rounds
+            project_options = project.options + options.maven_option
+            repeated = "1 round, two builds without selection for each change" if rounds == 1 else f"{rounds} rounds"
+            replayed = f"reverse, {len(changes)} changes one at a time, {repeated}"
+        else:
+            reference, changes = first_parent_commits(source, options.reference, options.branch)
+            surefire, mirrored = options.surefire, ""
+            phase, rounds, project_options = "test", options.rounds or 1, options.maven_option
+            replayed = (f"forward, {len(changes)} commits of {options.branch}, "
+                        f"{rounds} {'round' if rounds == 1 else 'rounds'}")
+        tools = [tool for tool in TOOLS if tool == NONE or not options.tool or tool in options.tool]
 
-    settings = directory / "settings.xml"
-    settings.write_text(f"<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>{mirrored}</mirrorOf>"
-                        f"<url>{MAVEN_CENTRAL}</url></mirror></mirrors></settings>\n" if mirrored
-                        else "<settings/>\n", encoding="utf-8")
-    shared = ["-B", "-ntp", "-s", str(settings), f"-Dmaven.repo.local={local_repository}"]
-    environment = build_environment(options.jdk, options.java)
-    version_log, probe_log = directory / "maven-version.log", directory / "probe.log"
-    maven(directory, version_log, environment, "-v")
-    shutil.copytree(ROOT / "bench" / "probe", probe_directory, ignore=shutil.ignore_patterns("target"))
-    # Other options, such as -pl, would break the probe.
-    global_settings = [option for option in options.maven_option if option.startswith("--global-settings=")]
-    if maven(probe_directory, probe_log, environment, *shared, *global_settings, "compile",
-             "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get",
-             f"-Dartifact=pro.cyberyon.cocounit:cocounit-maven-plugin:{cocounit_version}")[0]:
-        raise SystemExit(f"Maven cannot find Cocounit {cocounit_version} or build the probe: see {probe_log}")
-    cocounit_digest = hashlib.sha256(b"".join(
-        file.read_bytes() for file in cocounit_files(local_repository, cocounit_version) if file.suffix != ".xml"))
+        settings = directory / "settings.xml"
+        settings.write_text(f"<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>{mirrored}</mirrorOf>"
+                            f"<url>{MAVEN_CENTRAL}</url></mirror></mirrors></settings>\n" if mirrored
+                            else "<settings/>\n", encoding="utf-8")
+        shared = ["-B", "-ntp", "-s", str(settings), f"-Dmaven.repo.local={local_repository}"]
+        environment = build_environment(options.jdk, options.java)
+        version_log, probe_log = directory / "maven-version.log", directory / "probe.log"
+        maven(directory, version_log, environment, "-v")
+        shutil.copytree(ROOT / "bench" / "probe", probe_directory, ignore=shutil.ignore_patterns("target"))
+        # Other options, such as -pl, would break the probe.
+        global_settings = [option for option in options.maven_option if option.startswith("--global-settings=")]
+        if maven(probe_directory, probe_log, environment, *shared, *global_settings, "compile",
+                 "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get",
+                 f"-Dartifact=pro.cyberyon.cocounit:cocounit-maven-plugin:{cocounit_version}")[0]:
+            raise SystemExit(f"Maven cannot find Cocounit {cocounit_version} or build the probe: see {probe_log}")
+        cocounit_digest = hashlib.sha256(b"".join(
+            file.read_bytes() for file in cocounit_files(local_repository, cocounit_version) if file.suffix != ".xml"))
 
-    facts = [("Replay", replayed),
-             ("Project", repository if repository.startswith(("https://", "ssh://"))
-              else "not shown (local path or other address)"),
-             ("Reference commit", reference),
-             *([("Head commit", changes[-1][1])] if forward else []),
-             ("Surefire", surefire or "the project's own"),
-             ("Maven options", " ".join(map(without_path, project_options)) or "none"),
-             ("Maven settings", f"repository {mirrored} mirrored by {MAVEN_CENTRAL}" if mirrored else "none"),
-             *([] if forward else [("Test order", "alphabetical")]),
-             ("Incremental compilation", "the project's own, the same for every tool"),
-             ("Tools", ", ".join(f"{tool} {TOOLS[tool][-1]}" for tool in tools[1:])),
-             *([("Cocounit build", f"{cocounit_version}, SHA-256 {cocounit_digest.hexdigest()[:12]}")]
-               if "Cocounit" in tools else []),
-             ("Execution trace", "JaCoCo " + trace_agent(probe_directory).name.split("-")[1]),
-             *environment_facts(read_log(version_log), options.java)]
-    replay(directory, source, reference, changes, surefire, probe_directory,
-           [*shared, "-Dmaven.test.failure.ignore=true", "-Dsurefire.runOrder=alphabetical",
-            "-Dfailsafe.runOrder=alphabetical", "-Djacoco.skip=true", *project_options], environment, facts,
-           phase=phase, rounds=rounds, tools=tools)
-    print(f"results: {directory / 'results.md'}")
+        facts = [("Replay", replayed),
+                 ("Project", repository if repository.startswith(("https://", "ssh://"))
+                  else "not shown (local path or other address)"),
+                 ("Reference commit", reference),
+                 *([("Head commit", changes[-1][1])] if forward else []),
+                 ("Surefire", surefire or "the project's own"),
+                 ("Maven options", " ".join(map(without_path, project_options)) or "none"),
+                 ("Maven settings", f"repository {mirrored} mirrored by {MAVEN_CENTRAL}" if mirrored else "none"),
+                 *([] if forward else [("Test order", "alphabetical")]),
+                 ("Incremental compilation", "the project's own, the same for every tool"),
+                 ("Tools", ", ".join(f"{tool} {TOOLS[tool][-1]}" for tool in tools[1:])),
+                 *([("Cocounit build", f"{cocounit_version}, SHA-256 {cocounit_digest.hexdigest()[:12]}")]
+                   if "Cocounit" in tools else []),
+                 ("Execution trace", "JaCoCo " + trace_agent(probe_directory).name.split("-")[1]),
+                 *environment_facts(read_log(version_log), options.java)]
+        replay(directory, source, reference, changes, surefire, probe_directory,
+               [*shared, "-Dmaven.test.failure.ignore=true", "-Dsurefire.runOrder=alphabetical",
+                "-Dfailsafe.runOrder=alphabetical", "-Djacoco.skip=true", *project_options], environment, facts,
+               phase=phase, rounds=rounds, tools=tools)
+        print(f"results: {directory / 'results.md'}")
+    finally:
+        clean(directory)
 
 
 if __name__ == "__main__":

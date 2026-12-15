@@ -1,10 +1,13 @@
 """The bench that compares test selection tools, run with a fake Maven."""
+import contextlib
 import csv
+import datetime
 import hashlib
 import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -164,6 +167,7 @@ class Replays(unittest.TestCase):
 
         `self.probe_command` is what Maven got to build the probe and find Cocounit,
         `self.pom` the POM Cocounit's builds get. Maven finds every version but 9.9.9.
+        `self.cleaned` stands for the cleanup, `self.printed` for `print`.
         """
         versions = ("Apache Maven 3.9.16 (abc)\nMaven home: /home/me/.m2/maven\n"
                     "Java version: 1.8.0_382, vendor: Temurin, runtime: /home/me/jdk/jre\n")
@@ -194,7 +198,7 @@ class Replays(unittest.TestCase):
                 mock.patch.object(bench, "reversed_commits", return_value=[("fix", "c1", True)]), \
                 mock.patch.object(bench, "first_parent_commits", return_value=("ref", [("one", "c2", None)])), \
                 mock.patch.object(bench, "replay", side_effect=keep_pom) as replay, \
-                mock.patch("builtins.print"):
+                mock.patch.object(bench, "clean") as self.cleaned, mock.patch("builtins.print") as self.printed:
             bench.main([*arguments, "--jdk", str(self.folder)])
         return replay.call_args
 
@@ -965,6 +969,75 @@ class Replays(unittest.TestCase):
         self.assertEqual(bench.build_environment(options.jdk, options.java)["JAVA_TOOL_OPTIONS"],
                          "-Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow")
         self.assertFalse(outside.exists())
+
+        chosen = bench.ROOT / "bench" / "target" / "chosen"
+        with mock.patch.object(bench, "java_version", return_value=8):
+            self.assertEqual(bench.parse_arguments([str(chosen), *jdk]).directory, chosen)
+        self.assertFalse(chosen.exists())
+
+    def test_without_a_folder_the_bench_works_in_a_dated_ignored_folder(self):
+        clock = mock.Mock(return_value=datetime.datetime(2026, 12, 15, 9, 30, 5))
+        with mock.patch.object(bench, "java_version", return_value=8):
+            directory = bench.parse_arguments(["--jdk", str(self.folder)], now=clock).directory
+        self.assertEqual(directory, bench.ROOT / "bench" / "target" / "commons-lang-20261215-093005")
+        self.assertFalse(directory.exists())
+        self.assertEqual(subprocess.run(["git", "-C", str(bench.ROOT), "check-ignore", "-q", str(directory)])
+                         .returncode, 0)
+
+        with mock.patch.object(bench, "ROOT", self.folder / "with space"), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
+                self.assertRaises(SystemExit) as stopped:
+            bench.parse_arguments(["--jdk", str(self.folder)], now=clock)
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("holds a space", stderr.getvalue())
+        self.assertIn("name a folder", stderr.getvalue())
+
+    def test_every_maven_build_runs_from_its_own_folder(self):
+        with mock.patch.dict(os.environ, MAVEN_BASEDIR=str(self.folder / "elsewhere")):
+            environment = bench.build_environment(self.folder, 8)
+        self.assertNotIn("MAVEN_BASEDIR", environment)
+
+        folders = [self.folder / "source", self.folder / "probe"]
+        with mock.patch.object(bench, "run", return_value=(0, 1.0)) as run:
+            for folder in folders:
+                bench.maven(folder, self.folder / f"{folder.name}.log", environment, "-v")
+        self.assertEqual([call.args[3]["MAVEN_BASEDIR"] for call in run.call_args_list], list(map(str, folders)))
+
+    def test_the_cleanup_keeps_the_results_and_names_what_it_cannot_delete(self):
+        work = self.folder / "work"
+        for name in ("results.md", "results.csv", "probe.log", "maven-version.log", "logs/build.log",
+                     "builds/x/.git/objects/ab/cd", "settings.xml", "trace/y", "builds/locked/z.jar"):
+            (work / name).parent.mkdir(parents=True, exist_ok=True)
+            (work / name).write_text("x", encoding="utf-8")
+        (work / "builds/x/.git/objects/ab/cd").chmod(stat.S_IREAD)
+        locked = work / "builds" / "locked"
+        if os.name == "nt":
+            handle = (locked / "z.jar").open("rb")
+            self.addCleanup(handle.close)
+        else:
+            locked.chmod(0o555)
+            self.addCleanup(locked.chmod, 0o755)
+
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            bench.clean(work)
+        self.assertEqual({path.relative_to(work).as_posix() for path in work.rglob("*")},
+                         {*bench.KEPT, "logs/build.log", "builds", "builds/locked", "builds/locked/z.jar"})
+        self.assertEqual(stderr.getvalue().count("\n"), 1)
+        self.assertIn(f"could not delete: {locked / 'z.jar'}", stderr.getvalue())
+
+    def test_the_work_folder_is_cleaned_whatever_the_outcome(self):
+        for name, arguments, stopped_by in (("succeeded", [], None),
+                                            ("no-cocounit", ["--cocounit", "9.9.9"], SystemExit),
+                                            ("interrupted", [], KeyboardInterrupt)):
+            directory = self.folder / name
+            # The fake replay edits a POM: Ctrl+C lands there.
+            interrupt = mock.patch.object(bench, "edit_pom", side_effect=KeyboardInterrupt)
+            with self.subTest(name):
+                with interrupt if stopped_by is KeyboardInterrupt else contextlib.nullcontext(), \
+                        self.assertRaises(stopped_by) if stopped_by else contextlib.nullcontext():
+                    self.run_main(str(directory), *arguments)
+                self.cleaned.assert_called_once_with(directory)
+                self.printed.assert_any_call(f"work folder: {directory}")
 
     def test_the_bench_stays_out_of_every_build(self):
         found = counted_sites(lambda text: text.count("bench.py") + text.count("bench/probe"),
