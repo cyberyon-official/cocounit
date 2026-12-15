@@ -16,6 +16,7 @@ architecture test with explicit exceptions:
 A new occurrence, or an exception that no longer occurs, turns it red.
 """
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,12 +31,11 @@ def exists(relative):
 
 
 def files(*globs):
-    seen = []
-    for pattern in globs:
-        for path in sorted(ROOT.glob(pattern)):
-            if path.is_file() and path not in seen:
-                seen.append(path)
-    return seen
+    """The files of globs that Git tracks or would add: never an ignored one."""
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                             "--", *(f":(glob){pattern}" for pattern in globs)],
+                            check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
+    return [ROOT / name for name in sorted(set(listed.split("\0"))) if name and (ROOT / name).is_file()]
 
 
 def rel(path):
