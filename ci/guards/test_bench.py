@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -1130,7 +1131,7 @@ class Replays(unittest.TestCase):
 
     def test_without_a_folder_the_bench_works_in_a_dated_ignored_folder(self):
         clock = mock.Mock(return_value=datetime.datetime(2026, 12, 15, 9, 30, 5))
-        with mock.patch.object(bench, "java_version", return_value=8):
+        with mock.patch.object(bench, "java_version", return_value=8), mock.patch.dict(sys.modules, winreg=None):
             directory = bench.parse_arguments(["--jdk", str(self.folder)], now=clock).directory
         self.assertEqual(directory, bench.ROOT / "bench" / "target" / "commons-lang-20261215-093005")
         self.assertFalse(directory.exists())
@@ -1138,12 +1139,48 @@ class Replays(unittest.TestCase):
                          .returncode, 0)
 
         with mock.patch.object(bench, "ROOT", self.folder / "with space"), \
+                mock.patch.dict(sys.modules, winreg=None), \
                 mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
                 self.assertRaises(SystemExit) as stopped:
             bench.parse_arguments(["--jdk", str(self.folder)], now=clock)
         self.assertEqual(stopped.exception.code, 2)
         self.assertIn("holds a space", stderr.getvalue())
         self.assertIn("name a folder", stderr.getvalue())
+
+    def test_with_long_paths_off_the_default_work_folder_is_refused(self):
+        def registry(**functions):
+            return types.SimpleNamespace(**{"HKEY_LOCAL_MACHINE": "HKLM",
+                                            "OpenKey": lambda *_: contextlib.nullcontext(), **functions})
+
+        off = registry(QueryValueEx=lambda *_: (0, 4))
+        clock = mock.Mock(return_value=datetime.datetime(2026, 12, 15, 9, 30, 5))
+        default = bench.ROOT / "bench" / "target" / "commons-lang-20261215-093005"
+        chosen = self.folder / "chosen"
+        jdk = ["--jdk", str(self.folder)]
+        refused = (("off", off), ("missing value", registry(QueryValueEx=mock.Mock(side_effect=FileNotFoundError))),
+                   ("unreadable key", registry(OpenKey=mock.Mock(side_effect=PermissionError))))
+        accepted = (("on", registry(QueryValueEx=lambda *_: (1, 4)), [], default),
+                    ("not Windows", None, [], default),
+                    ("off with a folder given", off, [str(chosen)], chosen))
+
+        for name, winreg in refused:
+            with self.subTest(name):
+                with mock.patch.object(bench, "java_version", return_value=8), \
+                        mock.patch.dict(sys.modules, winreg=winreg), \
+                        mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
+                        self.assertRaises(SystemExit) as stopped:
+                    bench.parse_arguments(jdk, now=clock)
+                self.assertEqual(stopped.exception.code, 2)
+                for words in ("LongPathsEnabled", "260", "reference build", "administrator", "directory",
+                              "drive root"):
+                    self.assertIn(words, stderr.getvalue())
+                self.assertFalse(default.exists())
+        for name, winreg, folder, expected in accepted:
+            with self.subTest(name):
+                with mock.patch.object(bench, "java_version", return_value=8), \
+                        mock.patch.dict(sys.modules, winreg=winreg):
+                    self.assertEqual(bench.parse_arguments([*folder, *jdk], now=clock).directory, expected)
+                self.assertFalse(expected.exists())
 
     def test_every_maven_build_runs_from_its_own_folder(self):
         with mock.patch.dict(os.environ, MAVEN_BASEDIR=str(self.folder / "elsewhere")):
