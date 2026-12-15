@@ -196,7 +196,7 @@ def git(directory, *arguments, text=""):
     result = subprocess.run(["git", "-C", str(directory), *arguments], capture_output=True,
                             input=text.encode("utf-8", "surrogateescape"))
     if result.returncode:
-        raise SystemExit(f"git {arguments[0]} failed in {directory}: {result.stderr.decode('utf-8', 'replace')}")
+        raise SystemExit(f"git {arguments[0]} failed: {result.stderr.decode('utf-8', 'replace')}")
     return result.stdout.decode("utf-8", "surrogateescape")
 
 
@@ -340,8 +340,9 @@ def put(directory, commit, tool, surefire):
     edit_pom(directory / "pom.xml", tool, surefire)
 
 
-def refuse(pom, reason):
-    raise SystemExit(f"{pom}: {reason}. The bench cannot add the tools to this build file: "
+def refuse(reason):
+    # The cleanup deletes the clone, so its path is never named.
+    raise SystemExit(f"the root pom.xml {reason}. The bench cannot add the tools to this build file: "
                      "choose a reference commit and a branch whose root pom.xml allows it.")
 
 
@@ -358,32 +359,36 @@ def refuse_active_tools(directory, arguments, environment, log):
     answer = log.with_suffix(".txt").resolve()
     code, _ = maven(directory, log, environment, ACTIVE_PROFILES, f"-Doutput={answer}", *arguments)
     if code or not answer.exists():
-        raise SystemExit(f"{pom}: Maven cannot say which of its profiles are active, see {log}. If it cannot "
-                         f"resolve {ACTIVE_PROFILES.rsplit(':', 1)[0]}, make that plugin reachable from the "
-                         "builds' repositories, then run again.")
+        raise SystemExit(f"the root pom.xml: Maven cannot say which of its profiles are active, see {log}. "
+                         f"If it cannot resolve {ACTIVE_PROFILES.rsplit(':', 1)[0]}, make that plugin reachable "
+                         "from the builds' repositories, then run again.")
     found = set(re.findall(r"^ - (.+?) \(source: ", answer.read_text(encoding="utf-8"), re.M))
     if active := [(id_, artifact) for id_, artifact in declaring if id_ in found]:
         ids = list(dict.fromkeys(id_ for id_, _ in active))
-        refuse(pom, f"already declares {', '.join(sorted({artifact for _, artifact in active}))} in the "
-               f"profile{'s' if len(ids) > 1 else ''} {', '.join(ids)}, active in the bench's builds: "
-               f"leave it out with '--maven-option=-P{','.join('!' + id_ for id_ in ids)}'")
+        remedy = ("-P cannot name a profile whose id holds a comma, since Maven splits -P on the comma"
+                  if any("," in id_ for id_ in ids) else
+                  f"leave it out with '--maven-option=-P{','.join('!' + id_ for id_ in ids)}'")
+        refuse(f"already declares {', '.join(sorted({artifact for _, artifact in active}))} in the "
+               f"profile{'s' if len(ids) > 1 else ''} {', '.join(ids)}, active in the bench's builds: {remedy}")
 
 
 def edit_pom(pom, tool, surefire):
     try:
         tree = ElementTree.parse(pom)
-    except (OSError, ElementTree.ParseError) as error:
-        refuse(pom, f"cannot be read ({error})")
+    except OSError as error:
+        refuse(f"cannot be read ({error.strerror})")
+    except ElementTree.ParseError as error:
+        refuse(f"cannot be read ({error})")
     project = tree.getroot()
     namespace, _, name = project.tag.rpartition("}")
     if name != "project":
-        refuse(pom, f"its root is <{name}>, not <project>")
+        refuse(f"its root is <{name}>, not <project>")
     # A profile's tool is refused only if Maven activates it.
     for section in project:
         if not section.tag.endswith("profiles"):
             for artifact in section.iterfind(".//{*}plugin/{*}artifactId"):
                 if (artifact.text or "").strip() in TOOL_ARTIFACTS:
-                    refuse(pom, f"already declares {artifact.text.strip()}")
+                    refuse(f"already declares {artifact.text.strip()}")
     namespace = namespace.lstrip("{")
     ElementTree.register_namespace("", namespace)
 
@@ -490,7 +495,7 @@ def probe(directory, probe_directory, environment, log, execution="-"):
     code, _ = run([str(Path(environment["JAVA_HOME"], "bin", "java")), "-cp", class_path, "Probe",
                    str(execution), str(directory), *folders], directory, log, environment)
     if code:
-        raise SystemExit(f"the probe cannot read the classes of {directory}: see {log}")
+        raise SystemExit(f"the probe cannot read the classes: see {log}")
     return parse_probe(read_log(log))
 
 
@@ -978,7 +983,8 @@ def figures(events):
     for event in events:
         name, values = event["type"], event["values"]
         stack = values.get("stackTrace") or {}
-        types = [frame["method"]["type"] for frame in stack.get("frames") or () if frame]
+        # `jfr print --json` writes some frames with a null method.
+        types = [frame["method"]["type"] for frame in stack.get("frames") or () if frame and frame.get("method")]
         # Storer.getDriverLoader()'s loader; the project's H2 has another.
         database = any(found.get("name", "").startswith("org/h2/") and (
             (found.get("classLoader") or {}).get("type") or {}).get("name") == "java/net/URLClassLoader"
@@ -1045,8 +1051,10 @@ def profile(directory, source, reference, surefire, arguments, environment, phas
                    f"filename={kept.as_posix()} {environment.get('JAVA_TOOL_OPTIONS', '')}")
         made = build(clone_folder, tool, arguments, {**environment, "JAVA_TOOL_OPTIONS": options.strip()}, log,
                      frozenset(), phase)
-        if made.verdict == Verdict.FAILED:
-            print(f"profiled build, {tool}: {outcome(made)}: see {log}", flush=True)
+        failed = made.verdict == Verdict.FAILED
+        print(f"profiled build, {tool}: {outcome(made)}, {len(made.ran)} test classes, {made.seconds:.1f} s"
+              + (f": see {log}" if failed else ""), flush=True)
+        if failed:
             for row in rows:
                 row += [f"not measured ({outcome(made)})"] * 2
             continue
