@@ -29,9 +29,11 @@ import java.net.Socket;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.ResultSet;
@@ -236,6 +238,24 @@ public class StorerIT {
         // A killed build leaves its lock file behind.
         Assertions.assertTrue(new File(folder, "cocounit.lock.db").createNewFile());
         Assertions.assertFalse(storer.isHeld());
+    }
+
+    @Test
+    public void aLockFileBeingDeletedTurnsNothingOff() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        File lock = new File(folder, "cocounit.lock.db");
+        Assertions.assertTrue(lock.createNewFile());
+        // Windows refuses every open of a file deleted while another handle is open.
+        try (FileChannel deleting = FileChannel.open(lock.toPath(), StandardOpenOption.READ,
+                StandardOpenOption.DELETE_ON_CLOSE);
+                FileChannel reading = FileChannel.open(lock.toPath(), StandardOpenOption.READ)) {
+            deleting.close();
+            storer.turnOffIfUnusable();
+        }
+        storer.save("p.SavedTest", "", createDependencies(1));
+
+        Assertions.assertEquals(1, storer.load("p.SavedTest", "").size());
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
     }
 
     @Test

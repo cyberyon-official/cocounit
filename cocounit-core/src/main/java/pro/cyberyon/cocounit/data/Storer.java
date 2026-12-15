@@ -35,6 +35,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -770,7 +771,13 @@ public final class Storer {
         } catch (NoSuchFileException ex) {
             return null;
         } catch (IOException ex) {
-            return new IOException("its lock file cannot be read");
+            // Windows refuses even the attributes of a file deleted while still open; a denied read keeps them.
+            try {
+                Files.readAttributes(mLock.toPath(), BasicFileAttributes.class);
+                return new IOException("its lock file cannot be read");
+            } catch (IOException deleting) {
+                return null;
+            }
         }
     }
 
