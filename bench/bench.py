@@ -160,6 +160,7 @@ DOCUMENTATION = re.compile(r"\.md$|(^|/)src/(site|changes)/")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 CLASS_FILE = re.compile(r"(?:(.*)/)?target/(test-)?classes/([^$]*)(?:\$.*)?\.class")
 FAILED_GOAL = re.compile(r"Failed to execute goal (\S+:\S+)")
+ACTIVE_PROFILES = "org.apache.maven.plugins:maven-help-plugin:3.5.1:active-profiles"
 FIRST_ERROR = re.compile(r"^\[ERROR\] +(\S.*?)\s*$", re.M)
 COMPUTING_CHANGES = re.compile(r"COMPUTING CHANGES: (\d+)[.,](\d+)")
 STOPPED_TEST_JVM = "SurefireBooterForkException"
@@ -337,22 +338,50 @@ def put(directory, commit, tool, surefire):
     edit_pom(directory / "pom.xml", tool, surefire)
 
 
-def edit_pom(pom, tool, surefire):
-    def stop(reason):
-        raise SystemExit(f"{pom}: {reason}. The bench cannot add the tools to this build file: "
-                         "choose a reference commit and a branch whose root pom.xml allows it.")
+def refuse(pom, reason):
+    raise SystemExit(f"{pom}: {reason}. The bench cannot add the tools to this build file: "
+                     "choose a reference commit and a branch whose root pom.xml allows it.")
 
+
+def refuse_active_tools(directory, arguments, environment, log):
+    """Stops when Maven, run as the builds are, activates a root POM profile that declares a tool."""
+    pom = directory / "pom.xml"
+    # Maven names a profile without <id> "default".
+    declaring = [(profile.findtext("{*}id", "").strip() or "default", artifact.text.strip())
+                 for profile in ElementTree.parse(pom).iterfind("{*}profiles/{*}profile")
+                 for artifact in profile.iterfind(".//{*}plugin/{*}artifactId")
+                 if (artifact.text or "").strip() in TOOL_ARTIFACTS]
+    if not declaring:
+        return
+    answer = log.with_suffix(".txt").resolve()
+    code, _ = maven(directory, log, environment, ACTIVE_PROFILES, f"-Doutput={answer}", *arguments)
+    if code or not answer.exists():
+        raise SystemExit(f"{pom}: Maven cannot say which of its profiles are active, see {log}. If it cannot "
+                         f"resolve {ACTIVE_PROFILES.rsplit(':', 1)[0]}, make that plugin reachable from the "
+                         "builds' repositories, then run again.")
+    found = set(re.findall(r"^ - (.+?) \(source: ", answer.read_text(encoding="utf-8"), re.M))
+    if active := [(id_, artifact) for id_, artifact in declaring if id_ in found]:
+        ids = list(dict.fromkeys(id_ for id_, _ in active))
+        refuse(pom, f"already declares {', '.join(sorted({artifact for _, artifact in active}))} in the "
+               f"profile{'s' if len(ids) > 1 else ''} {', '.join(ids)}, active in the bench's builds: "
+               f"leave it out with '--maven-option=-P{','.join('!' + id_ for id_ in ids)}'")
+
+
+def edit_pom(pom, tool, surefire):
     try:
         tree = ElementTree.parse(pom)
     except (OSError, ElementTree.ParseError) as error:
-        stop(f"cannot be read ({error})")
+        refuse(pom, f"cannot be read ({error})")
     project = tree.getroot()
     namespace, _, name = project.tag.rpartition("}")
     if name != "project":
-        stop(f"its root is <{name}>, not <project>")
-    for artifact in project.iterfind(".//{*}plugin/{*}artifactId"):
-        if (artifact.text or "").strip() in TOOL_ARTIFACTS:
-            stop(f"already declares {artifact.text.strip()}")
+        refuse(pom, f"its root is <{name}>, not <project>")
+    # A profile's tool is refused only if Maven activates it.
+    for section in project:
+        if not section.tag.endswith("profiles"):
+            for artifact in section.iterfind(".//{*}plugin/{*}artifactId"):
+                if (artifact.text or "").strip() in TOOL_ARTIFACTS:
+                    refuse(pom, f"already declares {artifact.text.strip()}")
     namespace = namespace.lstrip("{")
     ElementTree.register_namespace("", namespace)
 
@@ -1084,6 +1113,8 @@ def replay(directory, source, reference, changes, surefire, probe_directory, arg
         log = logs / f"{step}-{folder_name(tool)}.log"
         done = builds[commit].setdefault(tool, [])
         expected = frozenset().union(*(answerable(tool, without) for without in builds[commit][NONE]))
+        if tool == NONE and not done:
+            refuse_active_tools(folder, arguments, environment, logs / f"{step}-active-profiles.log")
         made = build(folder, tool, arguments, environment, log, expected, phase)
         if commit == reference and tool == NONE and not done:
             not_run.update(made.failed & made.integration)

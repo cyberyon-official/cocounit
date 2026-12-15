@@ -463,6 +463,9 @@ version, and `--maven-option` can be repeated. In each round, each commit
 takes one build per tool and two without selection; the first round adds
 up to one for the execution trace. The replayed project runs its own
 build with your rights: replay only projects you would build yourself.
+The bench stops when the root `pom.xml` declares a compared tool outside
+any profile, or in a profile that Maven activates under the run's
+options; a tool in a profile that stays inactive is accepted.
 
 To use a company mirror, add
 `--maven-option=--global-settings=/full/path/settings.xml`, which Maven
