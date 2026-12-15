@@ -10,7 +10,10 @@ selection tools. The existing harness is `bench/bench.py`; its options
 and baseline behavior are described in the README's "Compare with other
 tools" section. Its work folder is optional: by default it is a dated
 folder under `bench/target`. On Windows, `LongPathsEnabled` still comes
-first, since that default path is long.
+first, since that default path is long. Turning it on needs administrator
+rights; without them, name a short work folder, for example at a drive
+root (`C:\bench`): with the setting off, the bench refuses its default
+folder.
 
 ## 1. Define scope and protect data
 
