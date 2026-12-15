@@ -119,6 +119,15 @@ request.
 7. Measure the actual pipeline separately if requested: cache, compilation,
    selection, unit tests, integration tests, coverage and any analysis.
    A simulated `forceall` does not validate the CI script or its cache.
+8. To explain a first-run time, read "Where the test time goes" in
+   `results.md`. It comes from the two profiled builds the harness always
+   makes after its timed builds: a first run without selection, then one
+   with Cocounit, recorded by Flight Recorder. Quote a measured figure in
+   seconds and an estimated one with its sample count; a figure marked
+   "not conclusive" or "not measured" proves nothing. The categories
+   overlap: never add them up. The recordings in `logs/recordings/` hold
+   machine paths, environment variables and JVM arguments: keep them
+   local.
 
 ## 4. Report
 
