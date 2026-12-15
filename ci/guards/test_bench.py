@@ -23,6 +23,16 @@ from _repo import assert_listed_exactly, counted_sites  # noqa: E402
 POM = "<project><artifactId>tiny</artifactId></project>"
 
 
+def profiled(executions=""):
+    """The POM with Cocounit in its profile `cocounit`."""
+    return ("<project><artifactId>tiny</artifactId><profiles><profile><id>cocounit</id><build><plugins><plugin>"
+            f"<artifactId>cocounit-maven-plugin</artifactId>{executions}</plugin></plugins></build></profile>"
+            "</profiles></project>")
+
+
+BOUND = "<executions><execution><id>cocounit</id><goals><goal>select</goal></goals></execution></executions>"
+
+
 def main_file(name):
     return f"src/main/java/x/{name}.java"
 
@@ -53,6 +63,8 @@ class FakeMaven:
         self.blind = {}  # artifact of a tool: the test class it wrongly skips
         self.recordings = {}  # log name: {file name: text} written in a recording folder
         self.commands = {}  # log name: (command, JAVA_TOOL_OPTIONS)
+        self.active_profiles = set()  # ids of the POM's profiles Maven activates
+        self.answers_profiles = True  # whether help:active-profiles succeeds
         self.running = False
 
     def __call__(self, command, directory, log, environment):
@@ -67,6 +79,15 @@ class FakeMaven:
         directory = Path(directory)
         options = environment.get("JAVA_TOOL_OPTIONS", "")
         self.commands[log.stem] = (command, options)
+        if bench.ACTIVE_PROFILES in command:
+            self.running = False
+            log.write_text("[INFO] BUILD SUCCESS" if self.answers_profiles else "[ERROR] no help plugin",
+                           encoding="utf-8")
+            if self.answers_profiles:
+                answer = Path(next(part for part in command if part.startswith("-Doutput="))[len("-Doutput="):])
+                answer.write_text("".join(f" - {id_} (source: x:tiny:1)\n" for id_ in self.active_profiles),
+                                  encoding="utf-8")
+            return int(not self.answers_profiles), 1.0
         if folder := re.search(r"filename=(\S+)", options):
             for name, text in self.recordings.get(log.stem, {}).items():
                 Path(folder[1], name).write_text(text, encoding="utf-8")
@@ -100,7 +121,14 @@ class FakeMaven:
             return 1, "[ERROR] Failed to execute goal org.example:compiler:1:compile (default) on project tiny: no"
         selected = [name for name in sources if name.endswith("Test")
                     and ("verify" in command or "integration" not in sources[name])]
-        pom = (directory / "pom.xml").read_text(encoding="utf-8")
+        project = ElementTree.parse(directory / "pom.xml").getroot()
+        # Without a goal, a profile's tool runs only through the bench's own declaration.
+        for profile in project.iterfind("profiles/profile"):
+            for plugins in profile.iter("plugins"):
+                for plugin in list(plugins):
+                    if profile.findtext("id") not in self.active_profiles or plugin.find(".//goal") is None:
+                        plugins.remove(plugin)
+        pom = ElementTree.tostring(project, encoding="unicode")
         for _, _, goal, artifact, _ in list(bench.TOOLS.values())[1:]:
             if artifact in pom:
                 if artifact == self.stopped:
@@ -180,9 +208,9 @@ class Replays(unittest.TestCase):
         git(self.source, "init", "-q", "-b", "main")
         self.maven = FakeMaven()
 
-    def commit(self, subject, **sources):
+    def commit(self, subject, pom=POM, **sources):
         """Commits the given sources, named without folder, with the POM; returns the commit."""
-        for name, text in {**sources, "pom": POM}.items():
+        for name, text in {**sources, "pom": pom}.items():
             path = self.source / ("pom.xml" if name == "pom" else
                                   test_file(name[:-len("Test")]) if name.endswith("Test") else main_file(name))
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -191,7 +219,7 @@ class Replays(unittest.TestCase):
         git(self.source, "commit", "-q", "-m", subject)
         return git(self.source, "rev-parse", "HEAD")
 
-    def replay(self, reference, changes, rounds=2, jdk="jdk", **options):
+    def replay(self, reference, changes, rounds=2, jdk="jdk", arguments=(), **options):
         """Replays with the fake Maven; returns the rows of results.csv.
 
         The JDK `jdk` has no `jfr`. `self.printed` stands for `print`, `self.environment` for the builds' one.
@@ -201,7 +229,7 @@ class Replays(unittest.TestCase):
         (probe / "target" / "dependency" / "org.jacoco.agent-1-runtime.jar").write_bytes(b"")
         self.environment = {"JAVA_HOME": str(jdk)}
         with mock.patch.object(bench, "run", self.maven), mock.patch("builtins.print") as self.printed:
-            bench.replay(results, self.source, reference, changes, None, probe, [], self.environment,
+            bench.replay(results, self.source, reference, changes, None, probe, list(arguments), self.environment,
                          [("Head commit", changes[-1][1])], rounds=rounds, **options)
         with open(results / "results.csv", encoding="utf-8", newline="") as rows:
             return list(csv.DictReader(rows))
@@ -706,6 +734,86 @@ class Replays(unittest.TestCase):
         for part in (bad, "does not build without selection", "warm-up-without-selection.log", "another reference"):
             self.assertIn(part, str(stopped.exception))
         self.assertEqual([build[0] for build in self.maven.builds], ["warm-up-without-selection"])
+
+    def test_a_tool_in_a_profile_maven_leaves_inactive_is_measured(self):
+        """Maven's answer is the same with no activation and with `-P!` on `activeByDefault`."""
+        for name, executions in (("no execution", ""), ("bound goal", BOUND)):
+            with self.subTest(name):
+                start = self.commit(f"start {name}", pom=profiled(executions), A="a0", ATest="1")
+                change = self.commit(f"change {name}", pom=profiled(executions), A="a1")
+
+                rows = self.replay(start, [("one", change, None)], rounds=1, tools=(bench.NONE, "Cocounit"),
+                                   arguments=["-P!cocounit"])
+
+                self.assertEqual([row["change"] for row in rows if row["tool"] == "Cocounit"], ["one"])
+                # Maven is asked under the run's options.
+                self.assertIn("-P!cocounit", self.maven.commands["warm-up-active-profiles"][0])
+                project = ElementTree.parse(self.folder / "results" / "builds" / "Cocounit" / "pom.xml").getroot()
+                self.assertEqual(project.findtext("build/plugins/plugin/artifactId"), "cocounit-maven-plugin")
+                self.assertEqual(project.findtext("profiles/profile/id"), "cocounit")
+                (self.folder / "results").rename(self.folder / f"inactive-{name.replace(' ', '-')}")
+
+    def test_a_tool_in_a_profile_maven_activates_stops_the_bench_naming_it(self):
+        """Maven's answer is the same under `-P`, `activeByDefault` and a `-D` trigger."""
+        self.maven.active_profiles = {"cocounit"}
+        start = self.commit("start", A="a0", ATest="1")
+        on = self.commit("profile on", pom=profiled(), A="a1")
+        after = self.commit("after", pom=profiled(), A="a2")
+        bound = self.commit("bound", pom=profiled(BOUND), A="a3")
+        # Nothing of the commit that turns the profile on is built.
+        for name, reference, change, built in (
+                ("reference, no execution", on, after, []), ("reference, bound goal", bound, after, []),
+                ("later commit", start, on, ["warm-up-without-selection", "warm-up-Cocounit",
+                                             "first-run-without-selection", "first-run-Cocounit"])):
+            with self.subTest(name):
+                self.maven.builds.clear()
+                with self.assertRaises(SystemExit) as stopped:
+                    self.replay(reference, [("one", change, None)], rounds=1, tools=(bench.NONE, "Cocounit"))
+
+                for part in ("pom.xml", "already declares cocounit-maven-plugin in the profile cocounit,",
+                             "'--maven-option=-P!cocounit'", "choose a reference commit"):
+                    self.assertIn(part, str(stopped.exception))
+                self.assertEqual([build[0] for build in self.maven.builds], built)
+                (self.folder / "results").rename(self.folder / f"active-{name.replace(' ', '-').replace(',', '')}")
+
+    def test_a_tool_in_a_profile_without_id_is_refused_under_maven_s_name_default(self):
+        self.maven.active_profiles = {"default"}
+        (self.folder / "pom.xml").write_text(profiled().replace("<id>cocounit</id>", ""), encoding="utf-8")
+
+        with mock.patch.object(bench, "run", self.maven), self.assertRaises(SystemExit) as stopped:
+            bench.refuse_active_tools(self.folder, [], {}, self.folder / "active-profiles.log")
+
+        self.assertIn("in the profile default,", str(stopped.exception))
+
+    def test_a_tool_in_a_profile_stops_the_bench_when_maven_cannot_say_if_it_is_active(self):
+        self.maven.answers_profiles = False
+        start = self.commit("start", pom=profiled(), A="a0", ATest="1")
+        change = self.commit("change", pom=profiled(), A="a1")
+
+        with self.assertRaises(SystemExit) as stopped:
+            self.replay(start, [("one", change, None)], rounds=1, tools=(bench.NONE, "Cocounit"))
+
+        for part in ("Maven cannot say which of its profiles are active", "warm-up-active-profiles.log",
+                     "maven-help-plugin:3.5.1, make that plugin reachable"):
+            self.assertIn(part, str(stopped.exception))
+        self.assertEqual(self.maven.builds, [])
+
+    def test_a_tool_outside_any_profile_stops_the_bench_before_any_build(self):
+        plugins = "<plugins><plugin><artifactId>cocounit-maven-plugin</artifactId></plugin></plugins>"
+        pom, managed = self.folder / "pom.xml", f"<pluginManagement>{plugins}</pluginManagement>"
+        for name, text in (
+                ("pluginManagement", f"<project><build>{managed}</build></project>"),
+                ("build/plugins beside a profile", profiled().replace("<profiles>", f"<build>{plugins}</build>"
+                                                                                    "<profiles>")),
+                ("reporting", f"<project><reporting>{plugins}</reporting></project>")):
+            with self.subTest(name):
+                pom.write_text(text, encoding="utf-8")
+
+                with self.assertRaises(SystemExit) as stopped:
+                    bench.edit_pom(pom, "Cocounit", None)
+
+                self.assertIn("already declares cocounit-maven-plugin", str(stopped.exception))
+                self.assertNotIn("in the profile", str(stopped.exception))
 
     def test_each_test_class_is_judged_once(self):
         a, b, tests, source = "x.ATest", "x.BTest", {"x.ATest", "x.BTest"}, "target/test-classes/x/ATest.java"
