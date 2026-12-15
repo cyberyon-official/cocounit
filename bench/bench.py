@@ -11,8 +11,10 @@
 <directory> defaults to bench/target/<project>-<date-time>. Results, logs,
 clones and a Maven repository go under it; at the end, however the run ends,
 only the results and the logs stay, with no manual deletion. On Windows,
-enable LongPathsEnabled first. The Maven wrapper keeps Maven itself in
-~/.m2/wrapper.
+enable LongPathsEnabled first, which needs administrator rights; without
+them, name a short <directory>, for example at a drive root: with the
+setting off, the bench refuses its default folder. The Maven wrapper
+keeps Maven itself in ~/.m2/wrapper.
 Standard library only. The README section "Compare with other tools" says more.
 """
 import argparse
@@ -1240,6 +1242,7 @@ def parse_arguments(arguments, now=datetime.datetime.now):
         address = urlsplit(options.repository)
         if address.password or (address.username and address.scheme != "ssh"):
             parser.error("--repository holds credentials, which the replayed builds could read: remove them")
+    defaulted = options.directory is None
     work = ROOT / "bench" / "target"
     options.directory = (options.directory
                          or work / f"{options.project or 'repository'}-{now():%Y%m%d-%H%M%S}").resolve()
@@ -1251,6 +1254,20 @@ def parse_arguments(arguments, now=datetime.datetime.now):
                      "name a folder without one")
     if options.directory.exists() and (not options.directory.is_dir() or any(options.directory.iterdir())):
         parser.error(f"{options.directory} is not an empty folder: name a new one")
+    if defaulted:
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+                long_paths = winreg.QueryValueEx(key, "LongPathsEnabled")[0] == 1
+        except ImportError:  # not Windows: no 260-character limit
+            long_paths = True
+        except OSError:  # a missing value or a failed read counts as off
+            long_paths = False
+        if not long_paths:
+            parser.error("Windows long paths are off (LongPathsEnabled is not 1): report paths in the clones of "
+                         f"{options.directory} can pass 260 characters, so the run would likely fail after the "
+                         "reference build. Turn LongPathsEnabled on (needs administrator rights), or rerun with "
+                         "a short folder as the directory argument, for example at a drive root: C:\\bench")
     if not options.jdk:
         parser.error("no JDK: name one with --jdk or JAVA_HOME")
     options.jdk = Path(options.jdk).resolve()

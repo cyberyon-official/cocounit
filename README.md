@@ -447,7 +447,10 @@ With the four tools, allow four to seven hours and 20 GB of disk space
 for each of the two. An integration test class that already fails on
 your machine without selection, as without Docker, is listed as not run.
 On Windows, enable long paths first (`LongPathsEnabled`): paths in the
-copies of these projects can pass 260 characters.
+copies of these projects can pass 260 characters. Turning it on needs
+administrator rights; without them, name a short work folder, for
+example at a drive root (`C:\bench`). With the setting off, the bench
+refuses its default work folder before any build.
 
 To replay the commits of another Maven project, from a reference
 commit to the head of a branch:
