@@ -49,25 +49,15 @@ to add.
 </plugin>
 ```
 
-Cocounit is designed for incremental compilation.  By default,
-maven-compiler-plugin recompiles the whole module on any change: set
-`useIncrementalCompilation` to `false` (the name is inverted) so that
-it recompiles only the changed sources.  Until then, `select` warns at
-each build.
-
-```xml
-<plugin>
-  <groupId>org.apache.maven.plugins</groupId>
-  <artifactId>maven-compiler-plugin</artifactId>
-  <configuration>
-    <useIncrementalCompilation>false</useIncrementalCompilation>
-  </configuration>
-</plugin>
-```
-
-The dependents of a changed class (inlined constants, changed
-signatures) are then not recompiled: run `mvn clean` after such a
-change.
+By default, maven-compiler-plugin recompiles the whole module on any
+change: this is the safe setting for selection.  Setting
+`useIncrementalCompilation` to `false` (the name is inverted), or
+passing `-Dmaven.compiler.useIncrementalCompilation=false`, is optional
+and only speeds up the build: the compiler then recompiles only the
+changed sources.  The dependents of a changed class (inlined constants,
+changed signatures, across modules) may keep stale bytecode, so their
+tests may be skipped: run `mvn clean` after such a change.  In this mode,
+`select` warns once per module.
 
 Dependencies are stored in `cocounit.mv.db`, beside each module's
 `pom.xml`, and settings in the `.cocounit` directory (see
