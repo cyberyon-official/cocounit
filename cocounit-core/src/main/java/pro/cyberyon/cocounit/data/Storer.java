@@ -246,7 +246,7 @@ public final class Storer {
      */
     public synchronized List<String> loadTestClasses() {
         turnOffIfUnusable();
-        finishKilledCompaction();
+        finishLeftoverCompaction();
         SQLException damage = findDamage();
         if (damage != null) {
             if (mDatabase.delete()) {
@@ -324,7 +324,7 @@ public final class Storer {
         File module = mDatabase.getParentFile();
         File copy = new File(module, Names.DATABASE_FILE_NAME + ".held");
         try {
-            finishKilledCompaction();
+            finishLeftoverCompaction();
             compactAtBuildStart();
             long length = mDatabase.length();
             FileTime modified = null;
@@ -368,6 +368,8 @@ public final class Storer {
                                 compactIfSparse(held, 98);
                             }
                         }
+                        // H2 drops a refused rename of the compacted file.
+                        finishLeftoverCompaction();
                         // H2 writes the lock file 25 ms before opening the file.
                         if (isUnchanged && !mLock.exists()) {
                             Files.move(copy.toPath(), mDatabase.toPath(), StandardCopyOption.REPLACE_EXISTING,
@@ -420,8 +422,8 @@ public final class Storer {
 
     // INTERNAL
 
-    /** Ends a killed compaction from a read-only open. */
-    private void finishKilledCompaction() {
+    /** Ends a compaction a killed JVM or a refused rename left, from a read-only open. */
+    private void finishLeftoverCompaction() {
         // Any H2 open deletes it; a writing open damages the file.
         File tempFile = new File(mDatabase.getPath() + ".tempFile");
         if (mIsOff || findUnusable() != null || !tempFile.exists() || isHeld()) {
