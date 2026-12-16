@@ -49,7 +49,7 @@ import pro.cyberyon.cocounit.data.Storer;
 @Mojo(name = "select", defaultPhase = LifecyclePhase.PROCESS_TEST_CLASSES)
 public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
 
-    /** The compiler's own property, read to warn on whole-module recompiles. */
+    /** The compiler's own property, read to warn on changed-sources-only recompiles. */
     @Parameter(property = "maven.compiler.useIncrementalCompilation", defaultValue = "true", readonly = true)
     private String useIncrementalCompilation;
 
@@ -70,11 +70,12 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
                 configured = extractParamValue(compiler, "useIncrementalCompilation");
             }
             String value = configured != null ? configured : useIncrementalCompilation;
-            if (!"false".equalsIgnoreCase(value.trim())) {
-                getLog().warn("Cocounit is designed for incremental compilation, but maven-compiler-plugin"
-                        + " recompiles the whole module on any change. Set useIncrementalCompilation to false"
-                        + " to recompile only the changed sources: the dependents of a changed class"
-                        + " (inlined constants, changed signatures) are then not recompiled.");
+            if ("false".equalsIgnoreCase(value.trim())) {
+                getLog().warn("useIncrementalCompilation is false: maven-compiler-plugin recompiles only the"
+                        + " changed sources. The dependents of a changed class (inlined constants, changed"
+                        + " signatures, across modules) may keep stale bytecode, so Cocounit may skip their"
+                        + " tests. Run mvn clean after such a change to restore them, or drop the setting"
+                        + " to recompile the whole module.");
             }
         }
 
