@@ -49,8 +49,11 @@ import pro.cyberyon.cocounit.data.Storer;
 @Mojo(name = "select", defaultPhase = LifecyclePhase.PROCESS_TEST_CLASSES)
 public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
 
-    /** The compiler's own property, read to warn on changed-sources-only recompiles. */
-    @Parameter(property = "maven.compiler.useIncrementalCompilation", defaultValue = "true", readonly = true)
+    /**
+     * The compiler's own property, read to warn on changed-sources-only recompiles.
+     * Set in Cocounit's configuration, it changes only that warning, not the compiler.
+     */
+    @Parameter(property = "maven.compiler.useIncrementalCompilation", defaultValue = "true")
     private String useIncrementalCompilation;
 
     public void execute() throws MojoExecutionException {
