@@ -54,6 +54,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
@@ -343,6 +345,10 @@ public final class Storer {
             try {
                 begin(connection);
                 connection.commit();
+                if (length == 0) {
+                    // A holder killed early would leave a file without tables.
+                    update(connection, "CHECKPOINT");
+                }
                 String opened = selectOpened(connection);
                 // A save since the copy moves the length or modification time.
                 boolean isKept = opened != null && modified != null && mDatabase.length() == length
@@ -475,41 +481,91 @@ public final class Storer {
     }
 
     private void saveDependencies(Connection connection, int testId, Set<RegData> regData) throws SQLException {
+        String[] directories = new String[regData.size()];
+        String[] names = new String[directories.length];
+        String[] kinds = new String[directories.length];
+        String[] checksums = new String[directories.length];
+        // Sorted sets: concurrent saves insert segments in one order.
+        TreeMap<Integer, Set<String>> levels = new TreeMap<Integer, Set<String>>();
+        int i = 0;
+        for (RegData regDatum : regData) {
+            String url = regDatum.getURLExternalForm();
+            for (Map.Entry<String, String> root : mRoots.entrySet()) {
+                url = url.replace(root.getValue(), root.getKey());
+            }
+            int slash = url.lastIndexOf('/');
+            directories[i] = url.substring(0, slash);
+            names[i] = url.substring(slash + 1);
+            kinds[i] = names[i].endsWith(".class") ? "CLASS" : "DATA";
+            checksums[i] = regDatum.getHash();
+            String path = directories[i];
+            int depth = path.length() - path.replace("/", "").length();
+            while (levels.computeIfAbsent(depth, key -> new TreeSet<String>()).add(path) && depth > 0) {
+                path = path.substring(0, path.lastIndexOf('/'));
+                depth--;
+            }
+            i++;
+        }
         Map<String, Integer> segmentIds = new HashMap<String, Integer>();
-        // MERGE would never match a NULL parentId.
-        try (PreparedStatement insertSegment = connection.prepareStatement(
-                    "INSERT INTO Segment(parentId, name, kind) SELECT ?1, ?2, ?3 WHERE NOT EXISTS"
-                    + " (SELECT 1 FROM Segment WHERE parentId IS NOT DISTINCT FROM ?1 AND name = ?2)");
-                PreparedStatement selectSegment = connection.prepareStatement(
-                    "SELECT id FROM Segment WHERE parentId IS NOT DISTINCT FROM ? AND name = ?");
+        // The level joins use =, which never matches a NULL parentId.
+        try (PreparedStatement insertRoot = connection.prepareStatement(
+                    "INSERT INTO Segment(parentId, name, kind) SELECT NULL, ?1, 'ROOT' WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM Segment WHERE parentId IS NULL AND name = ?1)");
+                PreparedStatement selectRoot = connection.prepareStatement(
+                    "SELECT id FROM Segment WHERE parentId IS NULL AND name = ?");
+                PreparedStatement insertSegments = connection.prepareStatement(
+                    "INSERT INTO Segment(parentId, name, kind)"
+                    + " SELECT * FROM UNNEST(?, ?, ?) AS saved(parentId, name, kind) WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM Segment WHERE Segment.parentId = saved.parentId AND Segment.name = saved.name)");
+                PreparedStatement selectSegments = connection.prepareStatement(
+                    "SELECT saved.i, Segment.id FROM UNNEST(?, ?, ?) AS saved(i, parentId, name)"
+                    + " JOIN Segment ON Segment.parentId = saved.parentId AND Segment.name = saved.name");
                 PreparedStatement insertFile = connection.prepareStatement(
-                    "MERGE INTO File(segmentId, name, kind) KEY(segmentId, name)"
-                    + " SELECT * FROM UNNEST(?, ?, ?)");
+                    "INSERT INTO File(segmentId, name, kind)"
+                    + " SELECT DISTINCT * FROM UNNEST(?, ?, ?) AS saved(segmentId, name, kind) WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM File WHERE File.segmentId = saved.segmentId AND File.name = saved.name)");
                 PreparedStatement insertChecksum = connection.prepareStatement(
-                    "MERGE INTO Checksum(fileId, value) KEY(fileId, value)"
-                    + " SELECT File.id, saved.checksum FROM UNNEST(?, ?, ?) AS saved(segmentId, name, checksum)"
-                    + " JOIN File ON File.segmentId = saved.segmentId AND File.name = saved.name");
-                PreparedStatement insertDependency = connection.prepareStatement(
-                    "INSERT INTO Dependency(testId, checksumId) SELECT ?, Checksum.id"
+                    "INSERT INTO Checksum(fileId, value) SELECT DISTINCT File.id, saved.checksum"
                     + " FROM UNNEST(?, ?, ?) AS saved(segmentId, name, checksum)"
+                    + " JOIN File ON File.segmentId = saved.segmentId AND File.name = saved.name WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM Checksum WHERE Checksum.fileId = File.id AND Checksum.value = saved.checksum)");
+                PreparedStatement insertDependency = connection.prepareStatement(
+                    "INSERT INTO Dependency(testId, checksumId) SELECT DISTINCT ?1, Checksum.id"
+                    + " FROM UNNEST(?2, ?3, ?4) AS saved(segmentId, name, checksum)"
                     + " JOIN File ON File.segmentId = saved.segmentId AND File.name = saved.name"
-                    + " JOIN Checksum ON Checksum.fileId = File.id AND Checksum.value = saved.checksum")) {
-            Integer[] fileSegmentIds = new Integer[regData.size()];
-            String[] names = new String[fileSegmentIds.length];
-            String[] kinds = new String[fileSegmentIds.length];
-            String[] checksums = new String[fileSegmentIds.length];
-            int i = 0;
-            for (RegData regDatum : regData) {
-                String url = regDatum.getURLExternalForm();
-                for (Map.Entry<String, String> root : mRoots.entrySet()) {
-                    url = url.replace(root.getValue(), root.getKey());
+                    + " JOIN Checksum ON Checksum.fileId = File.id AND Checksum.value = saved.checksum WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM Dependency WHERE testId = ?1 AND checksumId = Checksum.id)")) {
+            for (String root : levels.getOrDefault(0, Collections.<String>emptySet())) {
+                bind(insertRoot, root).executeUpdate();
+                segmentIds.put(root, selectId(selectRoot, root));
+            }
+            for (Set<String> level : levels.tailMap(1).values()) {
+                String[] paths = level.toArray(new String[0]);
+                for (int from = 0; from < paths.length; from += MAX_ARRAY_LENGTH) {
+                    int length = Math.min(paths.length - from, MAX_ARRAY_LENGTH);
+                    Integer[] indexes = new Integer[length];
+                    Integer[] parentIds = new Integer[length];
+                    String[] segmentNames = new String[length];
+                    String[] segmentKinds = new String[length];
+                    for (int j = 0; j < length; j++) {
+                        String path = paths[from + j];
+                        int slash = path.lastIndexOf('/');
+                        indexes[j] = from + j;
+                        parentIds[j] = segmentIds.get(path.substring(0, slash));
+                        segmentNames[j] = path.substring(slash + 1);
+                        segmentKinds[j] = segmentNames[j].endsWith("!") ? "ARCHIVE" : "DIRECTORY";
+                    }
+                    bind(insertSegments, parentIds, segmentNames, segmentKinds).executeUpdate();
+                    try (ResultSet result = bind(selectSegments, indexes, parentIds, segmentNames).executeQuery()) {
+                        while (result.next()) {
+                            segmentIds.put(paths[result.getInt(1)], result.getInt(2));
+                        }
+                    }
                 }
-                int slash = url.lastIndexOf('/');
-                names[i] = url.substring(slash + 1);
-                fileSegmentIds[i] = saveSegment(insertSegment, selectSegment, segmentIds, url.substring(0, slash));
-                kinds[i] = names[i].endsWith(".class") ? "CLASS" : "DATA";
-                checksums[i] = regDatum.getHash();
-                i++;
+            }
+            Integer[] fileSegmentIds = new Integer[directories.length];
+            for (int j = 0; j < directories.length; j++) {
+                fileSegmentIds[j] = segmentIds.get(directories[j]);
             }
             // Each statement of a slice is one round trip to a holding JVM.
             for (int from = 0; from < names.length; from += MAX_ARRAY_LENGTH) {
@@ -522,21 +578,6 @@ public final class Storer {
                 bind(insertDependency, testId, sliceSegmentIds, sliceNames, sliceChecksums).executeUpdate();
             }
         }
-    }
-
-    private static int saveSegment(PreparedStatement insert, PreparedStatement select, Map<String, Integer> segmentIds,
-            String path) throws SQLException {
-        Integer id = segmentIds.get(path);
-        if (id == null) {
-            int slash = path.lastIndexOf('/');
-            String name = path.substring(slash + 1);
-            Integer parentId = slash == -1 ? null : saveSegment(insert, select, segmentIds, path.substring(0, slash));
-            String kind = parentId == null ? "ROOT" : name.endsWith("!") ? "ARCHIVE" : "DIRECTORY";
-            bind(insert, parentId, name, kind).executeUpdate();
-            id = selectId(select, parentId, name);
-            segmentIds.put(path, id);
-        }
-        return id;
     }
 
     /** Each save leaves dead chunks: the file would grow eightfold. */

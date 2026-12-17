@@ -155,6 +155,38 @@ public class StorerIT {
     }
 
     @Test
+    public void aSaveWithMoreSegmentsOnOneLevelThanH2sArrayBoundKeepsEveryDependency() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        String directory = folder.toURI().toString();
+        Set<RegData> dependencies = new HashSet<RegData>();
+        for (int i = 0; i < 65537; i++) {
+            dependencies.add(new RegData(directory + "target/classes/p" + i + "/D.class", "123456789" + i));
+        }
+
+        storer.save("p.ATest", "", dependencies);
+
+        Assertions.assertEquals(65537, storer.load("p.ATest", "").size());
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+    }
+
+    @Test
+    public void aSaveHoldingTheSameFileTwiceKeepsItsDependencies() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        String directory = folder.toURI().toString() + "target/classes/p/";
+        Set<RegData> dependencies = new HashSet<RegData>();
+        dependencies.add(new RegData(directory + "A.class", "1"));
+        dependencies.add(new RegData(directory + "A.class", "1"));
+        dependencies.add(new RegData(directory + "B.class", "2"));
+        dependencies.add(new RegData(directory + "B.class", "3"));
+
+        storer.save("p.ATest", "", dependencies);
+
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+        Assertions.assertFalse(storer.isOff());
+        Assertions.assertEquals(3, storer.load("p.ATest", "").size());
+    }
+
+    @Test
     public void rewrittenSavesKeepTheFileNearItsCompactedSize() throws Exception {
         // Several JVMs stall on H2's lock: size bound only.
         for (int children : new int[] { 1, 3 }) {
