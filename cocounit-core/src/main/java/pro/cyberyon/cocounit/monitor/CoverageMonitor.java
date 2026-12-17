@@ -21,17 +21,20 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.security.CodeSource;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,6 +44,9 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.Names;
@@ -106,10 +112,13 @@ public final class CoverageMonitor {
     private static final ClassValue<String> sClassURLs = new ClassValue<String>() {
         @Override
         protected String computeValue(Class<?> clz) {
+            String classFileURL = classFileURL(clz);
+            if (classFileURL != null) {
+                return classFileURL;
+            }
             String className = clz.getName();
             String resourceName = className.substring(className.lastIndexOf(".") + 1).concat(".class");
             try {
-                // A lookup walks the whole class path: once per class.
                 URL url = clz.getResource(resourceName);
                 return url == null ? null : url.toExternalForm();
             } catch (SecurityException ex) {
@@ -118,6 +127,30 @@ public final class CoverageMonitor {
             }
         }
     };
+
+    /** Parent-first loaders: they define the copy getResource gives. */
+    private static final Set<String> CLASS_PATH_LOADER_NAMES = new HashSet<String>(Arrays.asList(
+            URLClassLoader.class.getName(), "jdk.internal.loader.ClassLoaders$AppClassLoader",
+            "sun.misc.Launcher$AppClassLoader"));
+
+    private static final Method GET_MODULE;
+    private static final Method IS_NAMED;
+
+    static {
+        Method getModule = null;
+        Method isNamed = null;
+        try {
+            getModule = Class.class.getMethod("getModule");
+            isNamed = getModule.getReturnType().getMethod("isNamed");
+        } catch (NoSuchMethodException ex) {
+            // Java 8 has no modules.
+        }
+        GET_MODULE = getModule;
+        IS_NAMED = isNamed;
+    }
+
+    /** Jar location to its class entries, never held open */
+    private static final Map<String, Set<String>> sJarClassEntries = new ConcurrentHashMap<String, Set<String>>();
 
     /** Class to the URLs its static values and constructors used */
     private static final Map<Class<?>, Set<String>> sStaticValueURLs = new HashMap<Class<?>, Set<String>>();
@@ -594,6 +627,64 @@ public final class CoverageMonitor {
         return urls;
     }
 
+    /** The lookup's answer, from the code source; else null. */
+    private static String classFileURL(Class<?> clz) {
+        ClassLoader loader = clz.getClassLoader();
+        if (loader == null || !CLASS_PATH_LOADER_NAMES.contains(loader.getClass().getName())) {
+            return null;
+        }
+        String className = clz.getName();
+        for (int i = 0; i < className.length(); i++) {
+            char c = className.charAt(i);
+            // The JDK percent-encodes other characters in resource URLs.
+            if (c > 127 || !(Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '.')) {
+                return null;
+            }
+        }
+        try {
+            // A module's resource URL has another form, or is absent.
+            if (GET_MODULE != null && (Boolean) IS_NAMED.invoke(GET_MODULE.invoke(clz))) {
+                return null;
+            }
+            CodeSource source = clz.getProtectionDomain().getCodeSource();
+            File file = source == null || source.getLocation() == null ? null : toFile(source.getLocation());
+            if (file == null) {
+                return null;
+            }
+            String location = source.getLocation().toExternalForm();
+            String path = className.replace('.', '/').concat(".class");
+            if (!Types.isFromJar(source)) {
+                // Resolved as the JDK does, which drops dot segments.
+                return new File(file, path).isFile() ? new URL(source.getLocation(), path).toExternalForm() : null;
+            }
+            Set<String> entries = sJarClassEntries.computeIfAbsent(location, key -> readClassEntries(file));
+            return entries.contains(path) ? "jar:" + location + "!/" + path : null;
+        } catch (ReflectiveOperationException | SecurityException | MalformedURLException ex) {
+            return null;
+        }
+    }
+
+    /** The jar's class entries; none when unreadable or multi-release. */
+    private static Set<String> readClassEntries(File jar) {
+        try (JarFile jarFile = new JarFile(jar)) {
+            Manifest manifest = jarFile.getManifest();
+            // The JVM may load a versioned entry instead.
+            if (manifest != null && manifest.getMainAttributes().getValue("Multi-Release") != null) {
+                return Collections.emptySet();
+            }
+            Set<String> entries = new HashSet<String>();
+            for (Enumeration<JarEntry> all = jarFile.entries(); all.hasMoreElements();) {
+                String name = all.nextElement().getName();
+                if (name.endsWith(".class")) {
+                    entries.add(name);
+                }
+            }
+            return entries;
+        } catch (IOException | SecurityException ex) {
+            return Collections.emptySet();
+        }
+    }
+
     // FILTERS
 
     /**
@@ -624,10 +715,14 @@ public final class CoverageMonitor {
 
     private static File findCoreLocation() {
         CodeSource source = CoverageMonitor.class.getProtectionDomain().getCodeSource();
+        return source == null || source.getLocation() == null ? null : toFile(source.getLocation());
+    }
+
+    /** Null when the location is not a file. */
+    private static File toFile(URL location) {
         try {
-            return source == null || source.getLocation() == null ? null : new File(source.getLocation().toURI());
+            return new File(location.toURI());
         } catch (URISyntaxException | IllegalArgumentException ex) {
-            // Not a file: no read of it to drop.
             return null;
         }
     }
