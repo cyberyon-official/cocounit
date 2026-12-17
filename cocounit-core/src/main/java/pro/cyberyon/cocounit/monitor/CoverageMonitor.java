@@ -122,6 +122,12 @@ public final class CoverageMonitor {
     /** Class to the URLs its static values and constructors used */
     private static final Map<Class<?>, Set<String>> sStaticValueURLs = new HashMap<Class<?>, Set<String>>();
 
+    /**
+     * Classes whose static-value URLs sURLs already holds.
+     * Every static-value URL also enters sURLs, or this breaks.
+     */
+    private static final Set<Class<?>> sReplayedClasses = new HashSet<Class<?>>();
+
     /** Probe ids of the methods already started */
     private static final Set<Integer> sStartedIds = ConcurrentHashMap.newKeySet();
 
@@ -191,6 +197,7 @@ public final class CoverageMonitor {
     private static void clean0() {
         sClasses.clear();
         sURLs.clear();
+        sReplayedClasses.clear();
         ClassesCache.clean();
         Arrays.fill(PROBE_ARRAY, null);
     }
@@ -318,8 +325,13 @@ public final class CoverageMonitor {
             }
             Set<String> staticValueURLs = sStaticValueURLs.get(clz);
             if (staticValueURLs != null) {
-                for (String url : staticValueURLs) {
-                    safeRecordURL(url);
+                if (sReplayedClasses.add(clz) && sURLs.addAll(staticValueURLs)) {
+                    sWrittenClasses.clear();
+                }
+                for (Map.Entry<Thread, Class<?>> computing : sComputing.values()) {
+                    if (computing.getValue() != clz) {
+                        getOrCreateStaticValueURLs(computing.getValue()).addAll(staticValueURLs);
+                    }
                 }
             }
         } finally {
