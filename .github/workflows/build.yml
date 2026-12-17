@@ -14,8 +14,7 @@ concurrency:
 jobs:
   build:
     name: Java ${{ matrix.java }}
-    needs: already-passed
-    if: needs.already-passed.outputs.already_passed != 'true'
+    needs: seed
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -29,13 +28,21 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
+          # Otherwise setup-java adds -ntp, which hides each download.
+          show-download-progress: true
 
-      # Invoker's local repository sits outside setup-java's cache.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-
+
+      # Invoker's local repository sits outside ~/.m2.
       - uses: actions/cache@v6
         with:
           path: cocounit-maven-plugin/target/local-repo
           key: scenario-repo-${{ runner.os }}-java${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: scenario-repo-${{ runner.os }}-java${{ matrix.java }}-
 
       # Integration tests run Maven builds that use Cocounit, so the
       # options below (see README) are needed by every JVM.
@@ -48,10 +55,13 @@ jobs:
             # No SecurityManager on Java 24+ (JEP 486).
             *) export JAVA_TOOL_OPTIONS="-Djdk.attach.allowAttachSelf=true" ;;
           esac
-          ./mvnw -B -V -ntp install
+          ./mvnw -B -V install
 
+      # A scenario repository's cocounit is a copy, not a download.
       - name: List the artifacts the scenarios downloaded from Central
-        run: find cocounit-maven-plugin/target/local-repo -name _remote.repositories -newer pom.xml -exec grep -q '>central=' {} \; -print
+        run: |
+          find cocounit-maven-plugin/target/local-repo -name _remote.repositories -newer pom.xml -exec grep -q '>central=' {} \; -print
+          find cocounit-maven-plugin/target/it -name _remote.repositories -exec grep -q '>central=' {} \; -print | grep -vFf <(find cocounit-maven-plugin/target/local-repo -name _remote.repositories -printf '/%P\n') || true
 
       - name: Report failed tests
         if: failure()
@@ -67,6 +77,37 @@ jobs:
             */target/failsafe-reports/
             */target/invoker-reports/
           if-no-files-found: ignore
+
+  seed:
+    name: Seed the Maven cache
+    needs: already-passed
+    if: needs.already-passed.outputs.already_passed != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # No pom activates a profile by JDK: one JDK seeds every job.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          # Otherwise setup-java adds -ntp, which hides each download.
+          show-download-progress: true
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-
+
+      # Both steps use the 3.8.1 cocounit-core/pom.xml pins.
+      - run: ./mvnw -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline
+
+      # go-offline skips invoker's extraArtifacts (cocounit-maven-plugin/pom.xml).
+      - run: |
+          for artifact in com.h2database:h2:2.1.214 org.apache.maven.surefire:surefire-junit4:2.22.2 pro.cyberyon.cocounit:cocounit-maven-plugin:2.1.1; do
+            ./mvnw -B -N org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact="$artifact"
+          done
 
   # Stays last: ci/guards/test_build.py runs the file's last script.
   already-passed:

@@ -25,7 +25,7 @@ the local Maven repository and running Maven twice on a sample project.
 
 - Merge gate: `python3 ci/check.py`
 - Command that merges a lot into the integration branch: `git merge --no-ff <lot branch>`
-- Certifying gate (status posted on a pushed sha): GitHub Actions workflow `Build`, checks `Java 8`, `Java 11`, `Java 17`, `Java 21`, `Java 25`; and workflow `ci`, check `check`.
+- Certifying gate (status posted on a pushed sha): GitHub Actions workflow `Build`, checks `Seed the Maven cache`, `Java 8`, `Java 11`, `Java 17`, `Java 21`, `Java 25`; and workflow `ci`, check `check`.
 - Lint scope: none (no linter in the build).
 
 ## Slot
@@ -39,8 +39,11 @@ the local Maven repository and running Maven twice on a sample project.
 
 ```
 MAVEN_OPTS=-Dmaven.repo.local=<HOME>/.m2/slots/<s>/repository
-JAVA_TOOL_OPTIONS=-Djdk.attach.allowAttachSelf=true
+JAVA_TOOL_OPTIONS="$(case "$(JAVA_TOOL_OPTIONS= "${JAVA_HOME:+$JAVA_HOME/bin/}java" -version 2>&1)" in *'"1.'*) ;; *'"1'[89]*|*'"2'[0-3]*) echo -Djdk.attach.allowAttachSelf=true -Djava.security.manager=allow ;; *) echo -Djdk.attach.allowAttachSelf=true ;; esac)"
 ```
+
+The `JAVA_TOOL_OPTIONS` line asks the slot's JDK its version and
+applies the Prerequisites rule.
 
 Each slot needs its own local repository: `./mvnw install` writes
 `pro.cyberyon.cocounit:*` there, and a QA run resolves the plugin from
