@@ -134,6 +134,8 @@
             <extraArtifact>com.h2database:h2:2.1.214:jar</extraArtifact>
             <!-- Surefire resolves this provider only when it runs JUnit 4. -->
             <extraArtifact>org.apache.maven.surefire:surefire-junit4:2.22.2:jar</extraArtifact>
+            <!-- The released plugin a scenario upgrades from. -->
+            <extraArtifact>pro.cyberyon.cocounit:cocounit-maven-plugin:2.1.1:jar</extraArtifact>
           </extraArtifacts>
           <goals>
             <goal>${project.groupId}:${project.artifactId}:${project.version}:help</goal>
