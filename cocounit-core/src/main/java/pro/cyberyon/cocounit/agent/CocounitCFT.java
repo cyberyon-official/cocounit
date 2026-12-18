@@ -133,15 +133,16 @@ public final class CocounitCFT implements ClassFileTransformer {
         ClassWriter classWriter = new ClassWriter(classReader,
         /* ClassWriter.COMPUTE_FRAMES | */ClassWriter.COMPUTE_MAXS);
         Map<String, Set<String>> computingMethods = new HashMap<String, Set<String>>();
+        ClassLoader jarLoader = isFromDirectory ? null : loader;
         CoverageClassVisitor visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined,
-                isFromDirectory, computingMethods);
+                jarLoader, computingMethods);
         // NOTE: cannot skip debug as some tests depend on these info.
         // classReader.accept(asmClassVisitor, ClassReader.SKIP_DEBUG);
         classReader.accept(visitor, 0);
         if (!computingMethods.isEmpty()) {
             // The start of these methods was visited before their writes.
             classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
-            visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, isFromDirectory,
+            visitor = createCoverageClassVisitor(className, classWriter, isBeingRedefined, jarLoader,
                     computingMethods);
             classReader.accept(visitor, 0);
         }
@@ -269,9 +270,9 @@ public final class CocounitCFT implements ClassFileTransformer {
      * options.
      */
     private CoverageClassVisitor createCoverageClassVisitor(String className, ClassWriter cv, boolean isRedefined,
-            boolean isFromDirectory, Map<String, Set<String>> computingMethods) {
+            ClassLoader jarLoader, Map<String, Set<String>> computingMethods) {
         // We cannot change classfiles if class is being redefined.
-        return new CoverageClassVisitor(className, cv, computingMethods, isFromDirectory);
+        return new CoverageClassVisitor(className, cv, computingMethods, jarLoader);
     }
 
     // Check if loader knows about monitors, otherwise do not
