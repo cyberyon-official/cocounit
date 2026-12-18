@@ -65,7 +65,9 @@ public class FileRecorder extends SecurityManager {
     private void recordFile(String file) {
         String aFile = isAbsolutePath(file) ? file : mCwd + "/" + file;
         if (isRelevant(aFile)) {
-            if (!isOnStack(3, MY_NAME) && !isOnStack(0, Storer.class.getName())) {
+            // The monitor's own lookup reads are no test's dependency.
+            if (!isOnStack(3, MY_NAME) && !isOnStack(0, Storer.class.getName())
+                    && !isOnStack(0, CoverageMonitor.class.getName())) {
                 CoverageMonitor.addFileURL(new File(aFile));
             }
         }
