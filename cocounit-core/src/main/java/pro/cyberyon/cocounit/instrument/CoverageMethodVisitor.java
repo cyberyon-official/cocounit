@@ -95,6 +95,9 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** False for a class loaded from a jar */
     private final boolean mIsFromDirectory;
 
+    /** See CoverageClassVisitor */
+    private final boolean mOwnContainersDropped;
+
     /** NEW instructions awaiting their constructor call */
     private int mPendingNews;
 
@@ -126,11 +129,12 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     public CoverageMethodVisitor(String className, int classProbeId, AtomicInteger probeCounter, int access,
             String methodName, String methodDesc, MethodVisitor mv, int classVersion,
             Map<String, Integer> declaredFields, Map<String, Set<String>> computingMethods,
-            boolean isFromDirectory) {
+            boolean isFromDirectory, boolean ownContainersDropped) {
         super(Instr.ASM_API_VERSION, mv);
         this.mDeclaredFields = declaredFields;
         this.mComputingMethods = computingMethods;
         this.mIsFromDirectory = isFromDirectory;
+        this.mOwnContainersDropped = ownContainersDropped;
         this.mClassName = className;
         this.mClassProbeId = classProbeId;
         this.mProbeCounter = probeCounter;
@@ -261,9 +265,7 @@ public final class CoverageMethodVisitor extends MethodVisitor {
         if (opcode == Opcodes.PUTSTATIC && !isCounter) {
             insertWrittenInvocation(owner, name, desc);
         } else if (opcode == Opcodes.GETSTATIC) {
-            // A `$` name is compiler-made: $VALUES, $SwitchMap$, $jacocoData.
-            if ((desc.startsWith("[") || desc.startsWith("Ljava/util/")) && !name.contains("$")
-                    && !Types.isIgnorableInternalName(owner)) {
+            if (isHolderField(name, desc) && !Types.isIgnorableInternalName(owner)) {
                 mHolderFields.add(new AbstractMap.SimpleImmutableEntry<String, String>(owner, name));
             }
             String className = Types.descToInternalName(desc);
@@ -444,7 +446,8 @@ public final class CoverageMethodVisitor extends MethodVisitor {
     /** Store into the static containers this method read; it cannot tell which one. */
     private void insertStoredInvocations() {
         for (Map.Entry<String, String> field : mHolderFields) {
-            if (registerLinkingWrite(field.getKey(), field.getValue())) {
+            if (registerLinkingWrite(field.getKey(), field.getValue())
+                    && !(mOwnContainersDropped && field.getKey().equals(mClassName))) {
                 mv.visitLdcInsn(Type.getObjectType(field.getKey()));
                 mv.visitLdcInsn(field.getValue());
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, Names.COVERAGE_MONITOR_VM,
@@ -483,6 +486,12 @@ public final class CoverageMethodVisitor extends MethodVisitor {
             registerConstructorWithArguments(name);
         }
         return true;
+    }
+
+    /** A static field that may hold stored values: an array or a java.util type. */
+    static boolean isHolderField(String name, String desc) {
+        // A `$` name is compiler-made: $VALUES, $SwitchMap$, $jacocoData.
+        return (desc.startsWith("[") || desc.startsWith("Ljava/util/")) && !name.contains("$");
     }
 
     /** A java.util call that stores a value, or System.arraycopy. */
