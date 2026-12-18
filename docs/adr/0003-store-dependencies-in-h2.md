@@ -19,7 +19,12 @@ loader, so projects keep their own H2.
 Several JVMs share the file through H2's `AUTO_SERVER` mode: the JVM
 that holds the file serves it to the others over TCP. From `select` to
 the end of the build, the Maven JVM holds each module's file, so every
-test JVM is its client; it releases the file when the build ends,
+test JVM is its client. While a JVM holds the file, every JVM that
+opens it connects straight to the address and key H2 writes in
+`cocounit.lock.db`; when nothing holds the file, or that connection
+fails, it opens the file itself, and `AUTO_SERVER` reaches a live
+holder. The Maven JVM releases
+the file when the build ends,
 failed builds and mvnd included. Without `select`, the first JVM to
 open the file serves it. That server listens on the loopback address
 only. A write interrupted by a concurrent write,

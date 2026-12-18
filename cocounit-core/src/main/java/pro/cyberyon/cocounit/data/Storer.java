@@ -17,6 +17,7 @@
 
 package pro.cyberyon.cocounit.data;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -739,29 +740,44 @@ public final class Storer {
             mIsOff = true;
             throw unusable;
         }
+        if (isHeld()) {
+            // Skips H2's failed open of the file before it joins the server.
+            try {
+                Properties lock = new Properties();
+                lock.load(new ByteArrayInputStream(Files.readAllBytes(mLock.toPath())));
+                String server = lock.getProperty("server");
+                String id = lock.getProperty("id");
+                if (server != null && id != null) {
+                    return connect("tcp://" + server + "/" + id + URL_SETTINGS);
+                }
+            } catch (IOException | SQLException ex) {
+                // A dead or foreign server: H2's own open finds the holder.
+            }
+        }
         mDatabase.getParentFile().mkdirs();
+        String file = "file:" + new File(mDatabase.getParentFile(), Names.DATABASE_NAME);
         if (readOnly) {
             try {
-                return connect(READ_ONLY_SETTINGS);
+                return connect(file + READ_ONLY_SETTINGS);
             } catch (SQLException ex) {
                 // Another JVM holds the file: read through it.
                 try {
-                    return connect(URL_SETTINGS);
+                    return connect(file + URL_SETTINGS);
                 } catch (SQLException second) {
                     // H2's failed open can leave the file locked.
                     throw second.getErrorCode() == LOCKED && ex.getErrorCode() != LOCKED ? ex : second;
                 }
             }
         }
-        return connect(URL_SETTINGS);
+        return connect(file + URL_SETTINGS);
     }
 
-    private Connection connect(String settings) throws Exception {
-        String url = "jdbc:h2:file:" + new File(mDatabase.getParentFile(), Names.DATABASE_NAME) + settings;
+    /** Opens the URL after {@code jdbc:h2:}. */
+    private Connection connect(String url) throws Exception {
         try {
             return (Connection) Class.forName("org.h2.jdbc.JdbcConnection", true, getDriverLoader())
                     .getConstructor(String.class, Properties.class, String.class, Object.class, boolean.class)
-                    .newInstance(url, new Properties(), "", "", false);
+                    .newInstance("jdbc:h2:" + url, new Properties(), "", "", false);
         } catch (InvocationTargetException ex) {
             if (ex.getCause() instanceof Exception) {
                 throw (Exception) ex.getCause();
