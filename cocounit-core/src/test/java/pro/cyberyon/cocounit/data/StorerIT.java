@@ -550,6 +550,27 @@ public class StorerIT {
     }
 
     @Test
+    public void aStaleLockFileOfAKilledServerKeepsTheSave() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        storer.save("p.ATest", "", createDependencies(10));
+        File lock = new File(folder, "cocounit.lock.db");
+        File killed = new File(folder, "killed.lock.db");
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE")) {
+            Files.copy(lock.toPath(), killed.toPath());
+        }
+        Files.move(killed.toPath(), lock.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        // Lock-file timing exception: see docs/testing.md.
+        Assertions.assertTrue(lock.setLastModified(System.currentTimeMillis() - 60000));
+
+        storer.save("p.BTest", "", createDependencies(10));
+
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+        Storer next = new Storer(Config.createRootDir(folder));
+        Assertions.assertEquals(10, next.load("p.ATest", "").size());
+        Assertions.assertEquals(10, next.load("p.BTest", "").size());
+    }
+
+    @Test
     public void theSaveServerRefusesOtherMachines() throws Exception {
         List<InetAddress> otherAddresses = new ArrayList<InetAddress>();
         for (NetworkInterface networkInterface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
