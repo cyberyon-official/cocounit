@@ -17,6 +17,7 @@
 
 package pro.cyberyon.cocounit.instrument;
 
+import java.net.URL;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -100,8 +101,11 @@ public class CoverageClassVisitor extends ClassVisitor {
     /** Computing methods (name and descriptor) to the fields they write */
     private final Map<String, Set<String>> mComputingMethods;
 
-    /** False for a class loaded from a jar */
-    private final boolean mIsFromDirectory;
+    /** Loader of a class loaded from a jar, null from a directory */
+    private final ClassLoader mJarLoader;
+
+    /** CoverageMonitor.stored drops this class: its file is in a jar */
+    private boolean mOwnContainersDropped;
 
     /**
      * Constructor.
@@ -114,10 +118,10 @@ public class CoverageClassVisitor extends ClassVisitor {
      *            Methods to surround; the visit adds the ones it finds
      */
     public CoverageClassVisitor(String className, ClassVisitor cv, Map<String, Set<String>> computingMethods,
-            boolean isFromDirectory) {
+            ClassLoader jarLoader) {
         super(Instr.ASM_API_VERSION, cv);
         this.mComputingMethods = computingMethods;
-        this.mIsFromDirectory = isFromDirectory;
+        this.mJarLoader = jarLoader;
         this.mClassName = className;
         this.mProbeId = sProbeCounter.incrementAndGet();
     }
@@ -152,6 +156,15 @@ public class CoverageClassVisitor extends ClassVisitor {
             mArrayConstants.remove(name);
         } else if (desc.startsWith("[") && (access & constantAccess) == constantAccess) {
             mArrayConstants.add(name);
+        }
+        if (mJarLoader != null && !mOwnContainersDropped && (access & Opcodes.ACC_STATIC) != 0
+                && CoverageMethodVisitor.isHolderField(name, desc)) {
+            try {
+                URL url = mJarLoader.getResource(mClassName + ".class");
+                mOwnContainersDropped = url != null && url.toExternalForm().startsWith("jar:");
+            } catch (Throwable ex) {
+                // A failed lookup keeps the probe: it only saves time.
+            }
         }
         return super.visitField(access, name, desc, signature, value);
     }
@@ -215,6 +228,6 @@ public class CoverageClassVisitor extends ClassVisitor {
      */
     protected MethodVisitor createMethodVisitor(MethodVisitor mv, int access, String name, String desc) {
         return new CoverageMethodVisitor(mClassName, mProbeId, sProbeCounter, access, name, desc, mv, mVersion,
-                mDeclaredFields, mComputingMethods, mIsFromDirectory);
+                mDeclaredFields, mComputingMethods, mJarLoader == null, mOwnContainersDropped);
     }
 }

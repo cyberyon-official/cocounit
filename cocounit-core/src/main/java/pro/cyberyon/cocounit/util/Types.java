@@ -77,8 +77,16 @@ public final class Types {
      * Checks if class should be ignored when collecting dependencies.
      */
     public static boolean isIgnorable(Class<?> clz) {
-        return clz.isArray() || clz.isPrimitive() || isIgnorableBinName(clz.getName());
+        return sIsIgnorable.get(clz);
     }
+
+    /** Probes ask millions of times per class. */
+    private static final ClassValue<Boolean> sIsIgnorable = new ClassValue<Boolean>() {
+        @Override
+        protected Boolean computeValue(Class<?> clz) {
+            return clz.isArray() || clz.isPrimitive() || isIgnorableBinName(clz.getName());
+        }
+    };
 
     /**
      * Checks if (VM) class name is in one of the packages that should not be
