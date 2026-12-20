@@ -187,6 +187,8 @@ tests whose dependencies it cannot read.  Possible causes:
 - the lock file `cocounit.lock.db` cannot be read (a permission entry
   denying read): Cocounit leaves it in place; remove the entry, or the
   file while no build runs, to select tests again;
+- a recorded dependency has no checksum: every test runs at each build;
+  run `mvn cocounit:clean`, and the next build records everything again;
 - the path of the module holds a `;`, which H2 reads as a setting.
 
 A damaged database, or one written by another H2 version, is deleted
