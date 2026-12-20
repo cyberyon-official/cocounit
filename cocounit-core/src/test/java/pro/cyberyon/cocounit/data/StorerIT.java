@@ -42,7 +42,9 @@ import java.sql.Statement;
 import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -53,6 +55,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -496,6 +499,125 @@ public class StorerIT {
     }
 
     @Test
+    public void aPathSharedByTestClassesIsReadOnce() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        for (int i = 0; i < 20; i++) {
+            storer.save("p.Test" + i, "", createDependencies(10));
+        }
+
+        Map<String, Set<RegData>> loaded;
+        int readPaths = 0;
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE");
+                Statement statement = server.createStatement()) {
+            statement.execute("SET QUERY_STATISTICS TRUE");
+            loaded = storer.loadClassDependencies();
+            String sql;
+            try (ResultSet result = statement.executeQuery("SELECT SQL_STATEMENT FROM"
+                    + " INFORMATION_SCHEMA.QUERY_STATISTICS WHERE SQL_STATEMENT LIKE '%JOIN File %'")) {
+                Assertions.assertTrue(result.next(), "H2 recorded no query of the load");
+                sql = result.getString(1);
+            }
+            try (ResultSet result = statement.executeQuery(sql)) {
+                while (result.next()) {
+                    for (int i = 1; i <= result.getMetaData().getColumnCount(); i++) {
+                        String value = result.getString(i);
+                        if (value != null && value.endsWith(".class")) {
+                            readPaths++;
+                        }
+                    }
+                }
+            }
+        }
+
+        Assertions.assertEquals(10, readPaths);
+        Assertions.assertEquals(20, loaded.size());
+        for (Set<RegData> dependencies : loaded.values()) {
+            Assertions.assertEquals(toTexts(createDependencies(10)), toTexts(dependencies));
+        }
+    }
+
+    @Test
+    public void everyLoadReturnsWhatWasSaved() throws Exception {
+        String classes = folder.toURI() + "target/classes/p/";
+        RegData shared = new RegData(classes + "Shared.class", "1");
+        RegData before = new RegData(classes + "Changed.class", "2");
+        RegData after = new RegData(classes + "Changed.class", "3");
+        RegData data = new RegData(folder.toURI() + "data.txt", "4");
+        RegData ofMethod = new RegData(classes + "OfMethod.class", "5");
+        Storer storer = new Storer(Config.createRootDir(folder));
+        storer.save("p.ATest", "", new HashSet<RegData>(Arrays.asList(shared, before, data)));
+        storer.save("p.BTest", "", new HashSet<RegData>(Arrays.asList(shared, after)));
+        storer.save("p.ATest", "aMethod", Collections.singleton(ofMethod));
+
+        Map<String, Set<RegData>> loaded = storer.loadClassDependencies();
+
+        Set<String> bothTests = new HashSet<String>(Arrays.asList("p.ATest", "p.BTest"));
+        Set<String> textsOfATest = toTexts(Arrays.asList(shared, before, data));
+        Assertions.assertEquals(bothTests, loaded.keySet());
+        Assertions.assertEquals(textsOfATest, toTexts(loaded.get("p.ATest")));
+        Assertions.assertEquals(toTexts(Arrays.asList(shared, after)), toTexts(loaded.get("p.BTest")));
+
+        Map<String, Set<String>> testClasses = new HashMap<String, Set<String>>();
+        testClasses.put("module:/target/classes/p/Shared.class", bothTests);
+        testClasses.put("module:/target/classes/p/Changed.class", bothTests);
+        testClasses.put("module:/data.txt", Collections.singleton("p.ATest"));
+        Assertions.assertEquals(testClasses, storer.loadTestClassesByDependency());
+
+        Set<String> textsOfMethod = toTexts(Collections.singleton(ofMethod));
+        Assertions.assertEquals(textsOfATest, toTexts(storer.load("p.ATest", "")));
+        Assertions.assertEquals(textsOfMethod, toTexts(storer.load("p.ATest", "aMethod")));
+        Assertions.assertEquals(textsOfMethod, toTexts(storer.loadMethodDependencies("p.ATest")));
+    }
+
+    @Test
+    public void aSaveDuringALoadHidesNoDependency() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        Storer saver = new Storer(rootDir);
+        Storer loader = new Storer(rootDir);
+        Set<RegData> first = createDependencies(10);
+        Set<RegData> second = createDependencies(9);
+        second.add(new RegData(folder.toURI() + "target/classes/p/Dependency9.class", "1"));
+        saver.save("p.ATest", "", first);
+        AtomicBoolean isSaving = new AtomicBoolean(true);
+        Set<Integer> loadedSizes = new HashSet<Integer>();
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE")) {
+            Thread loading = new Thread(() -> {
+                while (isSaving.get()) {
+                    Set<RegData> loaded = loader.loadClassDependencies().get("p.ATest");
+                    loadedSizes.add(loaded == null ? 0 : loaded.size());
+                }
+            });
+            loading.start();
+            try {
+                for (int i = 0; i < 300; i++) {
+                    saver.save("p.ATest", "", i % 2 == 0 ? second : first);
+                }
+            } finally {
+                isSaving.set(false);
+                loading.join();
+            }
+        }
+
+        // Empty when no load ran.
+        Assertions.assertEquals(Collections.singleton(10), loadedSizes);
+        Assertions.assertFalse(warnings.toString().contains("WARNING: Cocounit"), warnings.toString());
+    }
+
+    @Test
+    public void aDependencyWithoutItsChecksumRunsEveryTestClass() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        storer.save("p.ATest", "", createDependencies(2));
+        try (Connection connection = openAsAnotherJvm(";NON_KEYWORDS=VALUE");
+                Statement statement = connection.createStatement()) {
+            Assertions.assertEquals(1, statement.executeUpdate("DELETE FROM Checksum WHERE value = '1234567890'"));
+        }
+
+        Assertions.assertTrue(storer.loadClassDependencies().isEmpty());
+        Assertions.assertTrue(storer.isOff());
+        Assertions.assertEquals(2, warnings.toString().split("WARNING: Cocounit", -1).length, warnings.toString());
+    }
+
+    @Test
     public void onlyAChangedOutcomeIsWritten() throws Exception {
         File rootDir = Config.createRootDir(folder);
         Storer storer = new Storer(rootDir);
@@ -775,6 +897,11 @@ public class StorerIT {
         return (Connection) Class.forName("org.h2.jdbc.JdbcConnection", true, loader)
                 .getConstructor(String.class, Properties.class, String.class, Object.class, boolean.class)
                 .newInstance("jdbc:h2:file:" + new File(folder, "cocounit") + settings, new Properties(), "", "", false);
+    }
+
+    /** RegData has no equals; its text holds URL and checksum. */
+    private static Set<String> toTexts(Collection<RegData> dependencies) {
+        return dependencies.stream().map(RegData::toString).collect(Collectors.toSet());
     }
 
     private Set<RegData> createDependencies(int count) throws Exception {

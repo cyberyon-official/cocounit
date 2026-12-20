@@ -106,13 +106,20 @@ public final class Storer {
     /** Path of cocounit-core in a Maven repository */
     private static final String CORE_REPOSITORY_PATH = "/pro/cyberyon/cocounit/cocounit-core/";
 
+    /**
+     * One statement: both halves read one database state.
+     * A NULL checksum marks a dependency: id, test class.
+     */
     private static final String SELECT_DEPENDENCIES = "WITH RECURSIVE Path(id, name) AS ("
             + " SELECT id, name FROM Segment WHERE parentId IS NULL UNION ALL"
             + " SELECT Segment.id, Path.name || '/' || Segment.name"
             + " FROM Path JOIN Segment ON Segment.parentId = Path.id)"
-            + " SELECT Path.name || '/' || File.name, Checksum.value, Test.className FROM Test"
-            + " JOIN Dependency ON Dependency.testId = Test.id JOIN Checksum ON Checksum.id = Dependency.checksumId"
-            + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId WHERE ";
+            + " SELECT Checksum.id, Path.name || '/' || File.name, Checksum.value FROM Checksum"
+            + " JOIN File ON File.id = Checksum.fileId JOIN Path ON Path.id = File.segmentId"
+            + " WHERE Checksum.id IN (SELECT Dependency.checksumId"
+            + " FROM Test JOIN Dependency ON Dependency.testId = Test.id WHERE %1$s)"
+            + " UNION ALL SELECT Dependency.checksumId, Test.className, NULL"
+            + " FROM Test JOIN Dependency ON Dependency.testId = Test.id WHERE %1$s";
 
     /** A scan per table, then a read per index. Another column makes H2 skip the index. */
     private static final String SELECT_FULL_READS = "SELECT 'SELECT * FROM \"' || TABLE_NAME || '\" USE INDEX ()'"
@@ -177,7 +184,7 @@ public final class Storer {
      * An empty method name means the test class.
      */
     public synchronized Set<RegData> load(String className, String methodName) {
-        return selectDependencies("= ?", className, methodName);
+        return selectDependencies("= ?2", className, methodName);
     }
 
     /**
@@ -274,19 +281,19 @@ public final class Storer {
      */
     public synchronized Map<String, Set<RegData>> loadClassDependencies() {
         Map<String, Set<RegData>> regData = new HashMap<String, Set<RegData>>();
-        for (String[] row : select(SELECT_DEPENDENCIES + "Test.methodName = ''")) {
+        for (String[] row : selectRows("Test.methodName = ''")) {
             regData.computeIfAbsent(row[2], className -> new HashSet<RegData>()).add(toRegData(row));
         }
         return regData;
     }
 
     /**
-     * Returns the test classes of each class dependency's stored path.
+     * Returns each stored path's test classes, data files included.
      */
     public synchronized Map<String, Set<String>> loadTestClassesByDependency() {
         turnOffIfUnusable();
         Map<String, Set<String>> testClasses = new HashMap<String, Set<String>>();
-        for (String[] row : select(SELECT_DEPENDENCIES + "Test.methodName = '' AND File.kind = 'CLASS'")) {
+        for (String[] row : selectRows("Test.methodName = ''")) {
             testClasses.computeIfAbsent(row[0], path -> new HashSet<String>()).add(row[2]);
         }
         return testClasses;
@@ -640,11 +647,33 @@ public final class Storer {
 
     private Set<RegData> selectDependencies(String methodCondition, String... parameters) {
         Set<RegData> regData = new HashSet<RegData>();
-        String condition = "Test.className = ? AND Test.methodName " + methodCondition;
-        for (String[] row : select(SELECT_DEPENDENCIES + condition, parameters)) {
+        for (String[] row : selectRows("Test.className = ?1 AND Test.methodName " + methodCondition, parameters)) {
             regData.add(toRegData(row));
         }
         return regData;
+    }
+
+    /** Returns the path, checksum and test class of each dependency. */
+    private List<String[]> selectRows(String condition, String... parameters) {
+        List<String[]> selected = select(String.format(Locale.ROOT, SELECT_DEPENDENCIES, condition), parameters);
+        Map<String, String[]> checksums = new HashMap<String, String[]>();
+        for (String[] row : selected) {
+            if (row[2] != null) {
+                checksums.put(row[0], row);
+            }
+        }
+        List<String[]> rows = new ArrayList<String[]>();
+        for (String[] row : selected) {
+            if (row[2] == null) {
+                String[] checksum = checksums.get(row[0]);
+                if (checksum == null) {
+                    turnOff(new IOException("a dependency of " + row[1] + " has no checksum"));
+                    return Collections.emptyList();
+                }
+                rows.add(new String[] { checksum[1], checksum[2], row[1] });
+            }
+        }
+        return rows;
     }
 
     private RegData toRegData(String[] row) {
