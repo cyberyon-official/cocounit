@@ -6,7 +6,9 @@ import pro.cyberyon.cocounit.maven.DynamicSelectCocounitMojo
 
 evaluate(new File(itDirectory, 'steps.groovy'))
 
-def debug = '-Dcocounit.xargs=dependencies.include.wellknown=true,debug=true,debug.mode=SCREEN'
+// Surefire classes are missing from the Maven-side class path, which stops the check.
+def debug = '-Dcocounit.xargs=dependencies.include.wellknown=true,dependencies.ignored.paths=/surefire/,' +
+        'debug=true,debug.mode=SCREEN'
 def mavenSide = { String output ->
     output.readLines().findResults { line ->
         def matcher = line =~ /Cocounit: Maven-side selection, checksums computed: (\d+) in \d+ ms/
@@ -36,8 +38,9 @@ def recordedSql = '''WITH RECURSIVE Up(id, segments) AS (
 def libraryFiles = { String module ->
     query(new File(project, "$module/cocounit.mv.db"), recordedSql).findAll { !it.startsWith('module:') }
 }
+def recorded = libraryFiles('child1') + libraryFiles('child2')
 def shared = libraryFiles('child1').intersect(libraryFiles('child2'))
-assert !shared.isEmpty(): "child1 ${libraryFiles('child1')}\nchild2 ${libraryFiles('child2')}"
+assert !shared.isEmpty() && !recorded.any { it.contains('/surefire/') }: recorded
 
 // Both builds start from the databases the first step left.
 def full = new File(basedir, 'full')
@@ -49,7 +52,11 @@ def counts = mavenSide(fullOutput)
 assert counts.size() == 2 && counts[0] > 0: fullOutput
 def aloneOutput = step(alone, 0, 0, surefire, '-X', debug, '-pl', 'child2', 'test')
 def aloneCounts = mavenSide(aloneOutput)
-assert aloneCounts.size() == 1 && counts[1] < aloneCounts[0]: "$counts $aloneCounts, ${shared.size()} shared: $shared\n" +
+println "Maven-side checksums computed: $counts in the build, $aloneCounts alone, ${shared.size()} shared"
+// A skipped class proves the check read every recorded file.
+assert selectionEntries(new File(full, 'child2')) == ['skipped p.ATest']
+assert selectionEntries(new File(alone, 'child2')) == ['skipped p.ATest']
+assert aloneCounts.size() == 1 && aloneCounts[0] - counts[1] == shared.size(): "$counts $aloneCounts, ${shared.size()} shared: $shared\n" +
         "${selectionEntries(new File(full, 'child2'))} ${selectionEntries(new File(alone, 'child2'))}\n" +
         "$fullOutput\n$aloneOutput"
 
