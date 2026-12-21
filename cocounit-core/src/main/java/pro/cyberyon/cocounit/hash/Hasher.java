@@ -30,12 +30,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
 import java.util.zip.Adler32;
@@ -86,6 +88,9 @@ public class Hasher {
     private int mComputedChecksums;
 
     private long mChecksumNanos;
+
+    /** URL, algorithm and SHA-256 of the bytes -> content checksum. */
+    private static final Map<String, String> sBuildChecksums = new ConcurrentHashMap<String, String>();
 
     /**
      * Constructor.
@@ -202,23 +207,45 @@ public class Hasher {
      * Hashes file content. Note that the name must be spec (as defined in URL).
      */
     public synchronized String hashURL(String externalForm) {
-        boolean isComputed = !path2Hash.containsKey(externalForm);
+        String hash = path2Hash.get(externalForm);
+        if (hash != null) {
+            return hash;
+        }
         long start = System.nanoTime();
-        String hash = ERR_HASH;
+        boolean isComputed = true;
+        hash = ERR_HASH;
         try {
-            hash = hashURL(new URL(externalForm), externalForm);
+            URL url = new URL(externalForm);
+            byte[] bytes = readBytes(url);
+            if (bytes != null) {
+                String checksum;
+                if (mIsSemanticHashing) {
+                    String algorithm = mCRC32 != null ? Algorithm.CRC32.name() : mHashAlgorithm.getAlgorithm();
+                    String key = externalForm + ' ' + algorithm + ' ' + sha256(bytes);
+                    checksum = sBuildChecksums.get(key);
+                    isComputed = checksum == null;
+                    if (isComputed) {
+                        checksum = contentChecksum(bytes);
+                        sBuildChecksums.put(key, checksum);
+                    }
+                } else {
+                    checksum = contentChecksum(bytes);
+                }
+                hash = recordChecksum(url, externalForm, bytes, checksum);
+            }
         } catch (MalformedURLException e) {
             e.printStackTrace();
         }
         if (isComputed) {
             mComputedChecksums++;
-            mChecksumNanos += System.nanoTime() - start;
         }
+        mChecksumNanos += System.nanoTime() - start;
         return hash;
     }
 
     /**
-     * Describes the checksums {@link #hashURL(String)} computed, cache hits excluded.
+     * Describes the checksums {@link #hashURL(String)} computed. Counts failed reads.
+     * Excludes cache hits and contents reused from the build.
      */
     public synchronized String describeChecksums() {
         return "checksums computed: " + mComputedChecksums + " in "
@@ -233,6 +260,13 @@ public class Hasher {
             FileUtil.closeAndIgnoreExceptions(jar);
         }
         mOpenJars.clear();
+    }
+
+    /**
+     * Forgets the checksums of this build, once it ends.
+     */
+    public static void forgetBuildChecksums() {
+        sBuildChecksums.clear();
     }
 
     /**
@@ -266,13 +300,40 @@ public class Hasher {
         if (hash != null) {
             return hash;
         }
-
-        byte[] bytes;
-        try {
-            bytes = FileUtil.loadBytes(openStream(url));
-        } catch (IOException e) {
+        byte[] bytes = readBytes(url);
+        if (bytes == null) {
             return ERR_HASH;
         }
+        return recordChecksum(url, externalForm, bytes, contentChecksum(bytes));
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java platform ships SHA-256", e);
+        }
+    }
+
+    private byte[] readBytes(URL url) {
+        try {
+            return FileUtil.loadBytes(openStream(url));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private String contentChecksum(byte[] bytes) {
+        if (mIsSemanticHashing) {
+            return hashByteArray(BytecodeCleaner.removeDebugInfo(bytes));
+        }
+        // http://www.oracle.com/technetwork/articles/java/compress-1565076.html
+        Checksum cksum = new Adler32();
+        cksum.update(bytes, 0, bytes.length);
+        return Long.toString(cksum.getValue());
+    }
+
+    private String recordChecksum(URL url, String externalForm, byte[] bytes, String checksum) {
         String className = null;
         if (mClassPath != null && externalForm.endsWith(".class")) {
             try {
@@ -281,18 +342,8 @@ public class Hasher {
                 // ASM cannot read it: the content alone decides.
             }
         }
-        if (mIsSemanticHashing) {
-            // Remove debug info from classfiles.
-            bytes = BytecodeCleaner.removeDebugInfo(bytes);
-            hash = hashByteArray(bytes);
-        } else {
-            // http://www.oracle.com/technetwork/articles/java/compress-1565076.html
-            Checksum cksum = new Adler32();
-            cksum.update(bytes, 0, bytes.length);
-            hash = Long.toString(cksum.getValue());
-        }
         // Dependencies recorded with other extensions become stale.
-        hash = mTrackedExtensions + hash;
+        String hash = mTrackedExtensions + checksum;
         if (className != null) {
             URL given = mClassPath.getResource(className + ".class");
             if (given == null) {
