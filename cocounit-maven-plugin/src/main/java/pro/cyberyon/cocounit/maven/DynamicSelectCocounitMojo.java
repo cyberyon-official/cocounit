@@ -38,6 +38,7 @@ import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.agent.AgentLoader;
 import pro.cyberyon.cocounit.agent.CocounitAgent;
 import pro.cyberyon.cocounit.data.Storer;
+import pro.cyberyon.cocounit.hash.Hasher;
 
 /**
  * Implements selection process and integrates with Surefire.  This
@@ -90,7 +91,7 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         holdDatabase();
     }
 
-    /** Releases the held files and warnings at build end: mvnd's JVM outlives it. */
+    /** Releases the build's files, warnings and checksums: mvnd outlives it. */
     static void releaseAtSessionEnd(MavenExecutionRequest request) {
         ExecutionListener previous = request.getExecutionListener();
         ExecutionListener delegate = previous == null ? new AbstractExecutionListener() : previous;
@@ -103,6 +104,7 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
                         throw ex.getCause();
                     } finally {
                         if (method.getName().equals("sessionEnded")) {
+                            Hasher.forgetBuildChecksums();
                             Storer.release();
                         }
                     }
