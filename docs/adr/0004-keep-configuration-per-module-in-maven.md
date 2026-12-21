@@ -24,8 +24,8 @@ module's goal can write.
 
 Static state in the Maven JVM is limited to registries of build-wide
 resources, keyed by the resource and guarded by a lock: the held
-database files and the databases already warned about. It is cleared
-when the build ends.
+database files, the databases already warned about, and the checksums
+of file contents. It is cleared when the build ends.
 
 The test JVM keeps `Config`'s static fields: it serves one module.
 
