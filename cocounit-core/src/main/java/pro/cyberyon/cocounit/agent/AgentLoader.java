@@ -51,25 +51,29 @@ public final class AgentLoader {
      * @return True if the agent is successfully attached, false otherwise.
      */
     public static boolean loadCocounitAgent() {
-        // TODO: need to synchronize globally, as we may end up running
-        // initialization multiple times, which would lead to:
-        // "libattach.so already loaded in another classloader".
-        try {
-            // Note that this class can be loaded by different classloaders, so
-            // we cannot simply use static field to check if the class has been
-            // initialized.
-            if (System.getProperty(AGENT_LOADER_INIT) != null) {
-                return true;
+        // Parallel modules attach at once; Java 8 fails on libattach.
+        // An interned string locks across the plugin's class loaders.
+        synchronized (AGENT_LOADER_INIT.intern()) {
+            try {
+                // Note that this class can be loaded by different classloaders, so
+                // we cannot simply use static field to check if the class has been
+                // initialized.
+                if (System.getProperty(AGENT_LOADER_INIT) != null) {
+                    return true;
+                }
+                boolean attached = loadAgent(Types.extractJarURL(CocounitAgent.class));
+                if (attached) {
+                    System.setProperty(AGENT_LOADER_INIT, "");
+                }
+                return attached;
+            } catch (Exception ex) {
+                if (!System.getProperty("java.version").startsWith("1.")) {
+                    throw new RuntimeException("Cocounit cannot attach its agent to the Maven JVM (see the cause)."
+                            + " From Java 9 on, a JVM attaches to itself only when allowed; if the attach was"
+                            + " refused, run Maven with JAVA_TOOL_OPTIONS=\"-Djdk.attach.allowAttachSelf=true\"", ex);
+                }
+                return false;
             }
-            System.setProperty(AGENT_LOADER_INIT, "");
-
-            URL agentJarURL = Types.extractJarURL(CocounitAgent.class);
-            return loadAgent(agentJarURL);
-        } catch (Exception ex) {
-            if (System.getProperty("java.version").startsWith("9")) {
-                throw new RuntimeException("Running with Java 9 requires -Djdk.attach.allowAttachSelf=true");
-            }
-            return false;
         }
     }
 
