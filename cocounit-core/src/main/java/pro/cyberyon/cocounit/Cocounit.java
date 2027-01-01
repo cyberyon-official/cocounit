@@ -19,12 +19,17 @@ package pro.cyberyon.cocounit;
 
 import java.lang.instrument.Instrumentation;
 import java.lang.instrument.UnmodifiableClassException;
+import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import pro.cyberyon.cocounit.agent.CocounitAgent;
+import pro.cyberyon.cocounit.data.DeferredRecorder;
 import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.dynamic.DynamicCocounit;
+import pro.cyberyon.cocounit.hash.Hasher;
 import pro.cyberyon.cocounit.log.Log;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
@@ -50,6 +55,17 @@ public final class Cocounit {
     /** Database of the module */
     private Storer mStorer;
     
+    /** Checksums of the test threads */
+    private Hasher mHasher;
+
+    /** Saves the records in the background; null when they are not deferred */
+    private DeferredRecorder mRecorder;
+
+    /** The background thread's own: the next test class waits for no lock */
+    private Hasher mBackgroundHasher;
+    private Storer mBackgroundStorer;
+    private DependencyAnalyzer mBackgroundAnalyzer;
+
     /** Flag to indicate if Tool (this factory) is enabled */
     private final boolean mIsEnabled;
 
@@ -115,11 +131,18 @@ public final class Cocounit {
 
     public boolean isClassAffected(String className) {
         Log.d("Checking if class affected:", className);
+        awaitRecord(className);
         // Check if failing tests should be run or all tests are forced.
         if ((mIsForcefailing && wasFailing(className)) || mIsForceall) {
             return true;
         }
-        return mIsEnabled ? mDependencyAnalyzer.isClassAffected(className) : true;
+        if (!mIsEnabled || mDependencyAnalyzer.isClassAffected(className)) {
+            return true;
+        }
+        if (mRecorder != null && mDependencyAnalyzer.forgetUnsaved(className)) {
+            mRecorder.submit(className, () -> mBackgroundStorer.removeUnsaved(className));
+        }
+        return false;
     }
 
     public void beginClassCoverage(String className) {
@@ -128,6 +151,7 @@ public final class Cocounit {
 
     public void beginClassCoverage(String className, boolean checkGranularity) {
         Log.d("Begin measuring coverage: ", className);
+        awaitRecord(className);
         if (mIsEnabled) {
             mDependencyAnalyzer.beginClassCoverage(className);
         }
@@ -141,6 +165,7 @@ public final class Cocounit {
      */
     public void beginClassCoverageKeepingCollected(String className) {
         Log.d("Begin measuring coverage (keeping collected): ", className);
+        awaitRecord(className);
         if (mIsEnabled) {
             mDependencyAnalyzer.beginClassCoverage(className, false);
         }
@@ -151,11 +176,7 @@ public final class Cocounit {
      * dependencies are not cleaned after they are saved.
      */
     public void endClassCoverageKeepingCollected(String className, boolean isFailOrError) {
-        mStorer.saveOutcome(className, isFailOrError);
-        Log.d("End measuring coverage (keeping collected): " + className);
-        if (mIsEnabled) {
-            mDependencyAnalyzer.endClassCoverage(className, false);
-        }
+        endClassCoverage(className, isFailOrError, Collections.emptyMap(), false);
     }
 
     // TEST (METHOD) LEVEL (JUnit 5 method-level selection)
@@ -166,6 +187,7 @@ public final class Cocounit {
      * class failed last time it was run).
      */
     public boolean isTestAffected(String className, String testName) {
+        awaitRecord(className);
         if ((mIsForcefailing && wasFailing(className)) || mIsForceall) {
             return true;
         }
@@ -173,18 +195,10 @@ public final class Cocounit {
     }
 
     /**
-     * Saves the given dependencies of the given test (method).
-     */
-    public void saveTestDependencies(String className, String testName, String[] externalForms) {
-        if (mIsEnabled) {
-            mDependencyAnalyzer.saveTestDependencies(className, testName, externalForms);
-        }
-    }
-
-    /**
      * Returns dependencies saved for the tests (methods) of the given class.
      */
     public String[] loadTestDependencyURLs(String className) {
+        awaitRecord(className);
         return mIsEnabled ? mDependencyAnalyzer.loadTestDependencyURLs(className) : new String[0];
     }
 
@@ -192,15 +206,57 @@ public final class Cocounit {
      * Removes dependencies saved for the tests (methods) of the given class.
      */
     public void removeTestDependencies(String className) {
-        if (mIsEnabled) {
+        if (mRecorder != null) {
+            if (!mStorer.isOff()) {
+                mRecorder.submit(className, () -> mBackgroundAnalyzer.removeTestDependencies(className));
+            }
+        } else if (mIsEnabled) {
             mDependencyAnalyzer.removeTestDependencies(className);
         }
     }
 
-    private void endClassCoverage(String className) {
+    private void endClassCoverage(String className, boolean isFailOrError, Map<String, String[]> testURLs,
+            boolean isCleanCollected) {
         Log.d("End measuring coverage: " + className);
-        if (mIsEnabled) {
-            mDependencyAnalyzer.endClassCoverage(className);
+        if (!mIsEnabled) {
+            mStorer.saveOutcome(className, isFailOrError);
+            return;
+        }
+        String[] urls = CoverageMonitor.getURLs();
+        boolean wasUnsaved = mDependencyAnalyzer.forgetUnsaved(className);
+        if (mRecorder == null) {
+            mStorer.saveOutcome(className, isFailOrError);
+            mDependencyAnalyzer.saveRecord(className, () -> mHasher.hashExternalForms(urls), testURLs);
+        } else if (!mStorer.isOff()) {
+            // After a failed read, the record could lack dependencies.
+            // Concurrent test classes: hashLater needs the writer's order.
+            synchronized (mRecorder) {
+                Supplier<Map<String, String>> checksums = mHasher.hashLater(urls, mBackgroundHasher);
+                mRecorder.submit(className, () -> {
+                    try {
+                        mBackgroundStorer.saveOutcome(className, isFailOrError);
+                        mBackgroundAnalyzer.saveRecord(className, checksums, testURLs);
+                    } finally {
+                        // Windows refuses to delete or rewrite an open jar.
+                        mBackgroundHasher.closeJars();
+                    }
+                });
+            }
+            if (mDependencyAnalyzer.hasRecord(className) && !wasUnsaved) {
+                // The next build could not tell this save was lost.
+                mRecorder.await(className);
+            }
+        }
+        // After the checksums: reading the files records them.
+        if (isCleanCollected) {
+            CoverageMonitor.clean();
+        }
+    }
+
+    /** What reads a class's record first waits for its save. */
+    private void awaitRecord(String className) {
+        if (mRecorder != null) {
+            mRecorder.await(className);
         }
     }
 
@@ -212,8 +268,14 @@ public final class Cocounit {
      * Saves info about the results of running the given test class.
      */
     public void endClassCoverage(String className, boolean isFailOrError) {
-        mStorer.saveOutcome(className, isFailOrError);
-        endClassCoverage(className);
+        endClassCoverage(className, isFailOrError, Collections.emptyMap());
+    }
+
+    /**
+     * Same as {@link #endClassCoverage(String, boolean)}, with the dependencies of its tests (methods), by name.
+     */
+    public void endClassCoverage(String className, boolean isFailOrError, Map<String, String[]> testURLs) {
+        endClassCoverage(className, isFailOrError, testURLs, true);
     }
 
     // INTERNAL
@@ -232,7 +294,14 @@ public final class Cocounit {
         Config.loadConfig();
         // Initialize storer, hashes, and analyzer.
         mStorer = Config.createStorer();
-        mDependencyAnalyzer = Config.createDepenencyAnalyzer(mStorer);
+        mHasher = Config.createHasher();
+        mDependencyAnalyzer = new DependencyAnalyzer(mHasher, mStorer);
+        if (Config.DEFERRED_RECORDING_V) {
+            mBackgroundHasher = new Hasher(mHasher);
+            mBackgroundStorer = Config.createStorer();
+            mBackgroundAnalyzer = new DependencyAnalyzer(mBackgroundHasher, mBackgroundStorer);
+            mRecorder = new DeferredRecorder();
+        }
 
         // Establish if Tool is enabled.
         boolean isEnabled = establishIfEnabled();
