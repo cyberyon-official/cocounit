@@ -5,7 +5,7 @@ description: Launch pack of cocounit — how to build the plugin, drive it on a 
 
 # Launch pack — cocounit
 
-Authoritative for `/loop-issues` (Step 0, QA launch pack) and for `qa`.
+Authoritative for `/skillead:milestone` (Step 0, QA launch pack) and for `qa`.
 Every missing value is a line to add in the next lot. `<s>` = slot
 number (1, 2…); slot 0 is kept for repairing the default branch.
 
