@@ -27,7 +27,6 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import pro.cyberyon.cocounit.data.DependencyAnalyzer;
 import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.hash.Hasher;
 import pro.cyberyon.cocounit.log.Log;
@@ -131,6 +130,14 @@ public final class Config {
     @Opt(desc = "Extensions of the files to collect as dependencies, separated by ':' (none if empty).")
     public static String DEPENDENCIES_NIO_V = "";
     public static final String DEPENDENCIES_NIO_N = "dependencies.nio";
+
+    @Opt(desc = "Enable/disable recording a test class while the next one runs.")
+    public static boolean DEFERRED_RECORDING_V = false;
+    public static final String DEFERRED_RECORDING_N = "deferred.recording";
+
+    @Opt(desc = "Identifies the build that runs the tests.")
+    public static String BUILD_V = "";
+    public static final String BUILD_N = "build";
 
     // OPTIMIZATIONS
 
@@ -292,6 +299,8 @@ public final class Config {
         JUNIT5_METHOD_SELECTION_V = getBoolean(props, JUNIT5_METHOD_SELECTION_N, JUNIT5_METHOD_SELECTION_V);
         CACHE_SEEN_CLASSES_V = getBoolean(props, CACHE_SEEN_CLASSES_N, CACHE_SEEN_CLASSES_V);
         X_IGNORE_ALL_TESTS_V = getBoolean(props, X_IGNORE_ALL_TESTS_N, X_IGNORE_ALL_TESTS_V);
+        DEFERRED_RECORDING_V = isRecordingDeferred(props);
+        BUILD_V = getString(props, BUILD_N, "");
         DEPENDENCIES_APPEND_V = getBoolean(props, DEPENDENCIES_APPEND_N, DEPENDENCIES_APPEND_V);
         X_SAVE_INSTRUMENTED_CODE_V = getBoolean(props, X_SAVE_INSTRUMENTED_CODE_N, X_SAVE_INSTRUMENTED_CODE_V);
     }
@@ -457,6 +466,12 @@ public final class Config {
         return properties;
     }
 
+    /** Whether a build with these options records test classes in the background. */
+    public static boolean isRecordingDeferred(Properties options) {
+        return getBoolean(options, X_ENABLED_N, true) && getBoolean(options, DEFERRED_RECORDING_N, false)
+                && getBoolean(options, X_DEPENDENCIES_SAVE_N, true);
+    }
+
     // FACTORIES
 
     public static Storer createStorer() {
@@ -473,10 +488,6 @@ public final class Config {
         return new Hasher(Hasher.Algorithm.fromString(options.getProperty(HASH_ALGORITHM_N)),
                 getBoolean(options, HASH_WITHOUT_DEBUGINFO_N, true), getString(options, DEPENDENCIES_NIO_N, ""),
                 classPath);
-    }
-
-    public static DependencyAnalyzer createDepenencyAnalyzer(Storer storer) {
-        return new DependencyAnalyzer(createHasher(), storer);
     }
 
     // MAIN

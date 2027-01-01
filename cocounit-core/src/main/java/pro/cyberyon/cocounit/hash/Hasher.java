@@ -19,13 +19,18 @@ package pro.cyberyon.cocounit.hash;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.JarURLConnection;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -33,12 +38,14 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.jar.JarFile;
 import java.util.zip.Adler32;
 import java.util.zip.CRC32;
@@ -64,6 +71,9 @@ public class Hasher {
     /** Checksum prefix: the class path gives no such class */
     public static final String MISSING = "missing:";
 
+    /** Checksum prefix: the file changed before its checksum was computed */
+    public static final String REWRITTEN = "rewritten:";
+
     /** Gives the classes of the test run; null if unknown */
     private final ClassLoader mClassPath;
 
@@ -85,6 +95,14 @@ public class Hasher {
     /** The tracked extensions (dependencies.nio) prefixing every checksum */
     private final String mTrackedExtensions;
 
+    private final long mCreatedMillis;
+
+    /** The class path's entries; null until the first use */
+    private Set<File> mClassPathEntries;
+
+    /** Files that changed before this background hasher read them */
+    private final Set<String> mRewritten = new HashSet<String>();
+
     private int mComputedChecksums;
 
     private long mChecksumNanos;
@@ -96,8 +114,23 @@ public class Hasher {
      * Constructor.
      */
     public Hasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions, ClassLoader classPath) {
+        this(algorithm, isSemanticHashing, trackedExtensions, classPath, new ConcurrentHashMap<String, String>(),
+                System.currentTimeMillis());
+    }
+
+    /**
+     * A hasher for another thread: same settings and known checksums, its own lock.
+     */
+    public Hasher(Hasher shared) {
+        this(shared.mCRC32 != null ? Algorithm.CRC32 : Algorithm.MD5, shared.mIsSemanticHashing,
+                shared.mTrackedExtensions, shared.mClassPath, shared.path2Hash, shared.mCreatedMillis);
+    }
+
+    private Hasher(Algorithm algorithm, boolean isSemanticHashing, String trackedExtensions, ClassLoader classPath,
+            Map<String, String> knownChecksums, long createdMillis) {
         this.mClassPath = classPath;
-        this.path2Hash = new HashMap<String, String>();
+        this.path2Hash = knownChecksums;
+        this.mCreatedMillis = createdMillis;
         this.mOpenJars = new HashMap<String, JarFile>();
         this.mCRC32 = algorithm.equals(Algorithm.CRC32) ? new CRC32() : null;
         this.mIsSemanticHashing = isSemanticHashing;
@@ -112,6 +145,38 @@ public class Hasher {
             }
         }
         this.mHashAlgorithm = md;
+    }
+
+    /**
+     * Returns the checksums of the files as they are now.
+     * The background hasher computes the missing ones when the supplier is read.
+     * Read the suppliers in order, on one thread.
+     */
+    public synchronized Supplier<Map<String, String>> hashLater(String[] externalForms, Hasher background) {
+        List<String> now = new ArrayList<String>();
+        Map<String, Supplier<String>> later = new HashMap<String, Supplier<String>>();
+        // Many classes share a jar.
+        Map<File, BasicFileAttributes> attributes = new HashMap<File, BasicFileAttributes>();
+        for (String externalForm : externalForms) {
+            File file = externalForm == null || !externalForm.endsWith(".class")
+                    || path2Hash.containsKey(externalForm) ? null : findFile(externalForm);
+            String resource = file == null ? null : findClassPathResource(externalForm, file);
+            BasicFileAttributes noted = resource == null ? null
+                    : attributes.computeIfAbsent(file, Hasher::readAttributes);
+            if (noted == null || isModifiedSinceCreation(noted)) {
+                now.add(externalForm);
+            } else {
+                later.put(externalForm, () -> background.hashNoted(externalForm, resource, file, noted));
+            }
+        }
+        Map<String, String> hashes = hashExternalForms(now.toArray(new String[0]));
+        return () -> {
+            later.forEach((externalForm, checksum) -> hashes.put(externalForm, checksum.get()));
+            // An earlier test class may have found the change.
+            hashes.replaceAll((externalForm, hash) ->
+                    background.mRewritten.contains(externalForm) ? REWRITTEN + hash : hash);
+            return hashes;
+        };
     }
 
     /**
@@ -307,6 +372,71 @@ public class Hasher {
         return recordChecksum(url, externalForm, bytes, contentChecksum(bytes));
     }
 
+    /** Hashes a class file; notes whether it or the class path's copy changed. */
+    private String hashNoted(String externalForm, String resource, File file, BasicFileAttributes noted) {
+        String hash = hashExternalForms(new String[] { externalForm }).get(externalForm);
+        // A known checksum may come from the next test class.
+        BasicFileAttributes read = readAttributes(file);
+        if (read == null || read.size() != noted.size()
+                || !read.lastModifiedTime().equals(noted.lastModifiedTime())) {
+            mRewritten.add(externalForm);
+        }
+        URL given = mClassPath == null ? null : mClassPath.getResource(resource);
+        File givenFile = given == null ? null : findFile(given.toExternalForm());
+        BasicFileAttributes givenAttributes = givenFile == null || givenFile.equals(file) ? null
+                : readAttributes(givenFile);
+        if (givenAttributes != null && isModifiedSinceCreation(givenAttributes)) {
+            mRewritten.add(externalForm);
+            mRewritten.add(given.toExternalForm());
+        }
+        return hash;
+    }
+
+    private boolean isModifiedSinceCreation(BasicFileAttributes attributes) {
+        return attributes.lastModifiedTime().toMillis() >= mCreatedMillis;
+    }
+
+    /** Returns a class file's name below its class path entry, or null. */
+    private String findClassPathResource(String externalForm, File file) {
+        if (mClassPathEntries == null) {
+            // Surefire sets the property after the agent creates this hasher.
+            mClassPathEntries = new HashSet<File>();
+            for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
+                // File.toURI would read the disk, which FileRecorder records.
+                mClassPathEntries.add(new File(entry).getAbsoluteFile());
+            }
+        }
+        if (externalForm.startsWith("jar:")) {
+            return mClassPathEntries.contains(file)
+                    ? externalForm.substring(externalForm.indexOf("!/") + "!/".length()) : null;
+        }
+        for (File entry = file.getParentFile(); entry != null; entry = entry.getParentFile()) {
+            if (mClassPathEntries.contains(entry)) {
+                return file.getPath().substring(entry.getPath().length() + 1).replace(File.separatorChar, '/');
+            }
+        }
+        return null;
+    }
+
+    /** Returns the file or jar of a URL, or null. */
+    private static File findFile(String externalForm) {
+        int jarEnd = externalForm.indexOf("!/");
+        try {
+            return new File(URI.create(externalForm.startsWith("jar:") && jarEnd != -1
+                    ? externalForm.substring("jar:".length(), jarEnd) : externalForm));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static BasicFileAttributes readAttributes(File file) {
+        try {
+            return Files.readAttributes(file.toPath(), BasicFileAttributes.class);
+        } catch (IOException | InvalidPathException ex) {
+            return null;
+        }
+    }
+
     private static String sha256(byte[] bytes) {
         try {
             return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -352,7 +482,7 @@ public class Hasher {
                 hash = ELSEWHERE + hash;
             }
         }
-        path2Hash.put(externalForm, hash);
+        path2Hash.putIfAbsent(externalForm, hash);
         return hash;
     }
 

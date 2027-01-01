@@ -6,7 +6,7 @@ The decision fixes the engine, the one file per module and the sharing
 between JVMs; this guide rules how the file is held, compacted, repaired
 and cleaned.
 
-- **Only `Storer` opens the database.** `FileRecorder` ignores what the driver reads because `Storer` is on the stack, and `CoverageMonitor` ignores H2's own `cocounit.*` files, the hold's copy, and Cocounit's own jar, which H2's threads read. Check: review.
+- **Only `Storer` opens the database.** `FileRecorder` ignores what the driver reads because `Storer` is on the stack, and every file the background thread reads because `DeferredRecorder` is, and `CoverageMonitor` ignores H2's own `cocounit.*` files, the hold's copy, and Cocounit's own jar, which H2's threads read. Check: review.
 - **The tables are created by `schema.sql`, in the resources of `cocounit-core`.** SQL that defines tables is hard to read inside Java strings; queries stay in `Storer`. Check: review.
 - **A database error never fails the build and never skips a test.** `Storer` warns once per build and database, then loads nothing, so the tests run; a read-only file is such a cause, and stays unchanged. Check: review.
 - **The driver stays out of the project's classes.** It has its own class loader, and `DriverManager` is never used, so the project gets its own driver. Check: review.
@@ -21,11 +21,19 @@ and cleaned.
 - **An interrupted write runs again on a new connection, for 30 s plus one attempt.** Interrupted means: by a concurrent write, refused while another JVM takes the file's lock, or cut by the serving JVM leaving. The bound is checked after each attempt. H2 refuses a program that holds the file without `AUTO_SERVER` the same way, so each test JVM waits that long before its warning. Check: review.
 - **The selection opens the file read-only, which leaves it unchanged.** While another JVM holds the file, it reads through that JVM instead. Before the selection, Cocounit reads every table and index once. Check: review.
 
+## Unsaved records
+
+- **With deferred recording, `hold` marks each recorded test class the build does not skip**, with the build's identifier, and never replaces an earlier build's mark: that class's record is still missing. Check: review.
+- **Only the transaction that saves the whole record of a test class removes its mark**, or the background thread when the test JVM skips the class. Check: review.
+- **Unsaved records are read before the dependencies.** A failed read turns `Storer` off, so nothing loads and the tests run. Check: review.
+- **A test thread waits for a save when its class has a record but no mark.** Nothing would tell the next build that this save was lost. Check: review.
+- **`schema.sql` runs only when a table is missing.** Even when it creates nothing, H2 blocks the other readers until the commit. Check: review.
+
 ## Compaction
 
 - **The file is compressed, and only a full compaction frees what a save leaves behind.** A save compacts a file no build holds once more than a quarter of it is dead. A `select` build compacts the file once more than 2% of it is dead, before it holds the file and when it releases a file a session changed: pages written uncompressed shrink only then. Either needs no other session to hold the file; a session that opens meanwhile waits. Check: review.
 - **An unfinished compaction is finished from a read-only open.** A JVM killed during a compaction, or a rename of the compacted file that Windows refuses, leaves `cocounit.mv.db.tempFile`. The next selection or hold, before any other open, and the release compact the file again from a read-only open, because H2 damages a killed file that its first writing session compacts. Check: review.
-- **A build that saves nothing leaves the file's content and length as it found them.** After its build-start compaction, the hold copies the file to `cocounit.mv.db.held`. At release, the copy replaces the file in one atomic move when no row changed, the hold opened the file alone, and no other JVM holds its lock file once the hold closes it; otherwise the copy is deleted. Check: review.
+- **A build that saves nothing leaves the file's content and length as it found them**, except when deferred recording marks unsaved records. After its build-start compaction, the hold copies the file to `cocounit.mv.db.held`. At release, the copy replaces the file in one atomic move when no row changed, the hold opened the file alone, and no other JVM holds its lock file once the hold closes it; otherwise the copy is deleted. Check: review.
 - **Accepted loss of that move:** a program that opens the file with plain H2 and its default lock, a pause of more than 25 ms between the release's lock-file check and its move, or a same-length write within the file system's time resolution between the copy and the hold's open, loses that program's saves. Its new test classes run again on the next build, but a failure or a changed dependency it recorded can be missed, so a test can be skipped. Check: review.
 
 ## Repair and cleaning

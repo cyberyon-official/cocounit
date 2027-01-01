@@ -130,6 +130,15 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     private List<String> tracking;
 
     /**
+     * Enable/disable recording a test class in the background while the
+     * next one runs.  Gains nothing with reuseForks=false.
+     *
+     * @since 2.2.0
+     */
+    @Parameter(property = "cocounit.deferredrecording", defaultValue = "false")
+    private boolean deferredrecording;
+
+    /**
      * Additional options of the selection and of the test JVMs
      * (name=value, separated by commas), which override the parameters.
      *
@@ -161,6 +170,8 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
             "," + Config.FORCE_ALL_N + "=" + forceall +
             "," + Config.FORCE_FAILING_N + "=" + forcefailing +
             "," + Config.JUNIT5_METHOD_SELECTION_N + "=" + methodselection +
+            "," + Config.DEFERRED_RECORDING_N + "=" + deferredrecording +
+            "," + Config.BUILD_N + "=" + session.getRequest().getStartTime().getTime() +
             (tracking == null || tracking.isEmpty() ? "" : "," + Config.DEPENDENCIES_NIO_N + "=" + String.join(":", tracking)) +
             ",root.dir=" + Config.getRootDirURI(parentdir) +
             (getXargs() == null || getXargs().equals("") ? "" : "," + getXargs());
@@ -368,7 +379,7 @@ public class StaticSelectCocounitMojo extends AbstractCocounitMojo {
     }
 
     /** Converts excludes (e.g., p/ATest.java) to binary class names. */
-    private static List<String> toBinaryNames(List<String> excludes) {
+    protected static List<String> toBinaryNames(List<String> excludes) {
         List<String> names = new ArrayList<String>();
         for (String exclude : excludes) {
             String name = exclude.endsWith(".java") ? exclude.substring(0, exclude.length() - ".java".length()) : exclude;

@@ -33,6 +33,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Properties;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.agent.AgentLoader;
@@ -88,7 +89,6 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         } else {
             executeThis();
         }
-        holdDatabase();
     }
 
     /** Releases the build's files, warnings and checksums: mvnd outlives it. */
@@ -130,11 +130,24 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         }
     }
 
+    @Override
+    protected List<String> computeNonAffectedClasses() throws MojoExecutionException {
+        List<String> nonAffectedClasses = super.computeNonAffectedClasses();
+        holdDatabase(nonAffectedClasses);
+        return nonAffectedClasses;
+    }
+
     /** Serves the file to the test JVMs; a module without tests gets none. */
-    private void holdDatabase() {
+    private void holdDatabase(List<String> nonAffectedClasses) {
         if (!isOn(Config.X_ENABLED_N) || !new File(project.getBuild().getTestOutputDirectory()).exists()) {
             return;
         }
-        new Storer(Config.createRootDir(parentdir)).hold();
+        Storer storer = new Storer(Config.createRootDir(parentdir));
+        Properties options = Config.unpackOptions(getOptions());
+        if (Config.isRecordingDeferred(options)) {
+            storer.hold(options.getProperty(Config.BUILD_N), toBinaryNames(nonAffectedClasses));
+        } else {
+            storer.hold();
+        }
     }
 }
