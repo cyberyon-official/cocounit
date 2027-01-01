@@ -329,6 +329,72 @@ public final class Storer {
         }
     }
 
+    /** Stores the module's constants; returns the sorted names of those changed or removed. */
+    public synchronized List<String> replaceConstants(Map<String, String> constants) {
+        if (mIsOff || mDatabase.length() == 0 && constants.isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            return retry(() -> {
+                Map<String, String> stored = new TreeMap<String, String>();
+                boolean isLeftEmpty = false;
+                try (Connection connection = open(false)) {
+                    begin(connection);
+                    try (Statement statement = connection.createStatement();
+                            ResultSet result = statement.executeQuery("SELECT name, value FROM Constant")) {
+                        while (result.next()) {
+                            stored.put(result.getString(1), result.getString(2));
+                        }
+                    }
+                    // A write without a change would rewrite the held file.
+                    if (!stored.equals(constants)) {
+                        update(connection, "DELETE FROM Constant");
+                        try (PreparedStatement insert = connection.prepareStatement(
+                                "INSERT INTO Constant(name, value) VALUES (?, ?)")) {
+                            for (Map.Entry<String, String> constant : constants.entrySet()) {
+                                bind(insert, constant.getKey(), constant.getValue()).addBatch();
+                            }
+                            insert.executeBatch();
+                        }
+                        if (constants.isEmpty()) {
+                            try (Statement statement = connection.createStatement();
+                                    ResultSet test = statement.executeQuery("SELECT 1 FROM Test LIMIT 1")) {
+                                isLeftEmpty = !test.next();
+                            }
+                        }
+                        connection.commit();
+                    }
+                }
+                // Kept, it would pass for a database without usable dependencies.
+                if (isLeftEmpty && !isHeld()) {
+                    mDatabase.delete();
+                }
+                stored.entrySet().removeAll(constants.entrySet());
+                return new ArrayList<String>(stored.keySet());
+            });
+        } catch (Exception | LinkageError ex) {
+            // Silent: the constants never change the selection, which warns itself.
+            return Collections.emptyList();
+        }
+    }
+
+    /** Whether constants are stored, and no test class was ever recorded. */
+    public synchronized boolean holdsOnlyConstants() {
+        // Opening a missing file would create it.
+        if (mIsOff || mDatabase.length() == 0) {
+            return false;
+        }
+        try (Connection connection = open(true);
+                Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery(
+                        "SELECT EXISTS (SELECT 1 FROM Constant) AND NOT EXISTS (SELECT 1 FROM Test)")) {
+            return result.next() && result.getBoolean(1);
+        } catch (Exception | LinkageError ex) {
+            // An older file has no table Constant.
+            return false;
+        }
+    }
+
     /** Compacts a sparse file, copies it, then serves it until {@link #release}. */
     public void hold() {
         File module = mDatabase.getParentFile();

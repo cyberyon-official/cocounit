@@ -187,6 +187,31 @@ checkSelectsAffectedClasses = { String... options ->
     step(project, 0, 3, arguments)
 }
 
+// Constant scenarios.
+CHANGED_SOURCES_ONLY = '-Dmaven.compiler.useIncrementalCompilation=false'
+
+// The compiler compares dates, in seconds on some JDKs: first ages every file.
+writeSource = { File project, String path, String text ->
+    ['src', 'target'].collect { new File(project, it) }.findAll { it.exists() }.each { directory ->
+        directory.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+            assert file.setLastModified(file.lastModified() - 10000): file
+        }
+    }
+    def source = new File(project, path)
+    source.parentFile.mkdirs()
+    source.setText(text, 'UTF-8')
+}
+
+// The sorted names in the one constant warning; empty without a warning.
+namedConstants = { String output ->
+    def lines = output.readLines().findAll { it.contains('mvn clean') && !it.contains('useIncrementalCompilation') }
+    assert lines.size() <= 1: lines
+    lines.collectMany { line ->
+        assert line.startsWith('[WARNING]'): line
+        line.findAll(Pattern.compile('\\bp\\.[\\w$]+\\.\\w+'))
+    }.sort()
+}
+
 // Statistics scenarios.
 STATISTICS = 'pro.cyberyon.cocounit:cocounit-maven-plugin:' + cocounitVersion + ':statistics'
 
