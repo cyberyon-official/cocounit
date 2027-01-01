@@ -200,7 +200,7 @@ public class StorerIT {
                     Assertions.assertFalse(children == 1 && output.contains("WARNING: Cocounit"), output);
                 }
                 if (children > 1) {
-                    // Concurrent saves skip compaction (ADR 0003): the build start does it.
+                    // Concurrent saves skip compaction (database guide): the build start does it.
                     new Storer(rootDir).loadTestClasses();
                 }
 
