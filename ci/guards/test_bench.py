@@ -193,6 +193,12 @@ def event(kind, *frames, truncated=False, **values):
     return {"type": kind, "values": {**values, "stackTrace": stack}}
 
 
+def comparison_section():
+    """The README section that explains the bench."""
+    readme = (bench.ROOT / "README.md").read_text(encoding="utf-8")
+    return readme.split("### Compare with other tools")[1].split("\n## ")[0]
+
+
 def recording(java_arguments, *events):
     return json.dumps({"recording": {"events": [
         {"type": "jdk.JVMInformation", "values": {"javaArguments": java_arguments, "jvmArguments": "-Dsecret=1"}},
@@ -370,6 +376,7 @@ class Replays(unittest.TestCase):
         for name, arguments, java, project, tools in (
                 ("default", [], 8, "commons-lang", every),
                 ("xs2a", ["--project", "xs2a"], 21, "xs2a", every),
+                ("xs2a-6.10", ["--project", "xs2a-6.10"], 8, "xs2a-6.10", every),
                 ("two-tools", ["--tool", "STARTS", "--tool", "Cocounit"], 8, "commons-lang",
                  [bench.NONE, "Cocounit", "STARTS"])):
             with self.subTest(name):
@@ -384,12 +391,20 @@ class Replays(unittest.TestCase):
                 ("a pinned project and a repository", ["--project", "xs2a", *forward], 21, "leave it out"),
                 ("an unknown project", ["--project", "nope"], 8, "argument --project: invalid choice: 'nope'"),
                 ("an unknown tool", ["--tool", "nope"], 8, "argument --tool: invalid choice: 'nope'"),
-                ("JDK 8 for xs2a", ["--project", "xs2a"], 8, "xs2a needs a JDK 21, not Java 8")):
+                ("JDK 8 for xs2a", ["--project", "xs2a"], 8, "xs2a needs a JDK 21, not Java 8"),
+                ("JDK 21 for xs2a-6.10", ["--project", "xs2a-6.10"], 21, "xs2a-6.10 needs a JDK 8, not Java 21")):
             with self.subTest(name), mock.patch.object(bench, "java_version", return_value=java), \
                     mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
                 with self.assertRaises(SystemExit):
                     bench.parse_arguments([str(self.folder / "refused"), "--jdk", str(self.folder), *arguments])
                 self.assertIn(reason, stderr.getvalue())
+
+    def test_the_java_8_project_runs_its_integration_tests_and_is_documented(self):
+        name = "xs2a-6.10"
+        self.assertEqual(bench.PROJECTS[name].phase, "verify")
+        sentences = re.split(r"(?<=[.])\s", " ".join(comparison_section().split()))
+        self.assertTrue(any(name in sentence and "JDK 8" in sentence for sentence in sentences),
+                        f"no sentence names {name} and its JDK 8")
 
     def test_the_chosen_cocounit_build_is_the_one_measured(self):
         version, dated = "2.2.0-SNAPSHOT", "<lastUpdated>{0}</lastUpdated><updated>{0}</updated>"
@@ -476,13 +491,12 @@ class Replays(unittest.TestCase):
             self.assertIn("--rounds", stderr.getvalue())
             self.assertFalse((self.folder / "refused").exists())
 
-        readme = (bench.ROOT / "README.md").read_text(encoding="utf-8")
-        section = readme.split("### Compare with other tools")[1].split("\n## ")[0]
         # A narrow terminal would cut an option at its hyphen.
         with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, self.assertRaises(SystemExit), \
                 mock.patch.dict(os.environ, COLUMNS="999"):
             bench.parse_arguments(["--help"])
-        offered, explained = (set(re.findall(r"--[a-z]+(?:-[a-z]+)*", text)) for text in (stdout.getvalue(), section))
+        offered, explained = (set(re.findall(r"--[a-z]+(?:-[a-z]+)*", text))
+                              for text in (stdout.getvalue(), comparison_section()))
         self.assertEqual(offered - explained, {"--help"})
 
     def test_every_forward_round_starts_from_the_recorded_reference(self):
