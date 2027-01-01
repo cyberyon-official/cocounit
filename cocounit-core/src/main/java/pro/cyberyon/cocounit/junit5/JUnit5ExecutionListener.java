@@ -296,16 +296,17 @@ public class JUnit5ExecutionListener implements TestExecutionListener {
         // Class dependencies: everything, including saved dependencies of
         // tests that did not run.
         CoverageMonitor.addURLs(toArray(classRun.mClassScopeURLs));
-        for (Set<String> testURLs : classRun.mTestName2URLs.values()) {
-            CoverageMonitor.addURLs(toArray(testURLs));
+        for (Set<String> urls : classRun.mTestName2URLs.values()) {
+            CoverageMonitor.addURLs(toArray(urls));
         }
         CoverageMonitor.addURLs(cocounit.loadTestDependencyURLs(classRun.mClassName));
-        cocounit.endClassCoverage(classRun.mClassName, classRun.mIsFailing);
+        Map<String, String[]> testURLs = new HashMap<String, String[]>();
         for (Map.Entry<String, Set<String>> entry : classRun.mTestName2URLs.entrySet()) {
             Set<String> urls = new HashSet<String>(entry.getValue());
             urls.addAll(classRun.mClassScopeURLs);
-            cocounit.saveTestDependencies(classRun.mClassName, entry.getKey(), toArray(urls));
+            testURLs.put(entry.getKey(), toArray(urls));
         }
+        cocounit.endClassCoverage(classRun.mClassName, classRun.mIsFailing, testURLs);
     }
 
     private static void addAll(Set<String> set, String[] urls) {
