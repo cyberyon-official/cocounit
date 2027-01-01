@@ -45,5 +45,6 @@ history (guard `rules_have_no_history`).
 loop-issues: draft
 
 - Forge: github. Default branch: `main`.
-- Issues: `/skillead:issue`. Implementation: `/skillead:loop-issues` (plugin `skillead`).
+- Issues: `/skillead:issue`. Implementation: `/skillead:milestone` (plugin `skillead`).
 - Hook profile: `.claude/loop-issues.json`.
+- Set up with skillead 1.1.0 (d20cd8a1).

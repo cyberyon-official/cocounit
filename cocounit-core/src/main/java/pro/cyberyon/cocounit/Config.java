@@ -468,7 +468,7 @@ public final class Config {
                 ClassLoader.getSystemClassLoader());
     }
 
-    /** The hasher of a Maven-side goal, read from its module's options (ADR 0004). */
+    /** The hasher of a Maven-side goal, read from its module's options (ADR 0006). */
     public static Hasher createHasher(Properties options, ClassLoader classPath) {
         return new Hasher(Hasher.Algorithm.fromString(options.getProperty(HASH_ALGORITHM_N)),
                 getBoolean(options, HASH_WITHOUT_DEBUGINFO_N, true), getString(options, DEPENDENCIES_NIO_N, ""),
