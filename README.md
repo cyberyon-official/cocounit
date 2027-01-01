@@ -57,7 +57,13 @@ and only speeds up the build: the compiler then recompiles only the
 changed sources.  The dependents of a changed class (inlined constants,
 changed signatures, across modules) may keep stale bytecode, so their
 tests may be skipped: run `mvn clean` after such a change.  In this mode,
-`select` warns once per module.
+`select` warns once per module.  A second warning names each constant
+(`static final` primitive or `String`) of the module's own classes whose
+value or type changed, or that was removed, since the last build in this
+mode: the classes that use it may still hold the old value until
+`mvn clean`.  It shows once, on the build that sees the change.  A build
+with `maven.test.skip` compares no constant.  To compare constants, a
+module without tests that defines some gets a database too.
 
 Dependencies are stored in `cocounit.mv.db`, beside each module's
 `pom.xml`, and settings in the `.cocounit` directory (see

@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -804,6 +805,7 @@ public class StorerIT {
             for (String insert : Arrays.asList("Segment(parentId, name, kind) SELECT X, X, 'DIRECTORY'",
                     "File(segmentId, name, kind) SELECT X, X, 'CLASS'", "Checksum(fileId, value) SELECT X, X",
                     "Test(className, methodName) SELECT 'p.Test' || X, ''",
+                    "Constant(name, value) SELECT 'p.K.NAME' || X, 'I ' || X",
                     "Dependency(testId, checksumId) SELECT X, X")) {
                 statement.execute("INSERT INTO " + insert + " FROM SYSTEM_RANGE(1, 1000)");
             }
@@ -825,8 +827,8 @@ public class StorerIT {
                 }
             }
         }
-        // Five tables, their unique indexes and H2's own catalog.
-        Assertions.assertEquals(11, pages.size(), pages.toString());
+        // Six tables, their unique indexes and H2's own catalog.
+        Assertions.assertEquals(13, pages.size(), pages.toString());
 
         List<String> kept = new ArrayList<String>();
         try {
@@ -861,6 +863,101 @@ public class StorerIT {
             Storer.release();
         }
         Assertions.assertEquals(new ArrayList<String>(), kept);
+    }
+
+    @Test
+    public void aChangedOrRemovedConstantIsNamedOnce() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        Storer storer = new Storer(rootDir);
+        Map<String, String> before = new LinkedHashMap<String, String>();
+        before.put("p.K.RETYPED", "I 1");
+        before.put("p.K.CHANGED", "Ljava/lang/String; first");
+        before.put("p.K.KEPT", "I 1");
+        before.put("p.K$In.REMOVED", "J 1");
+        Map<String, String> after = new LinkedHashMap<String, String>(before);
+        after.put("p.K.RETYPED", "J 1");
+        after.put("p.K.CHANGED", "Ljava/lang/String; second");
+        after.put("p.K.ADDED", "I 1");
+        after.remove("p.K$In.REMOVED");
+
+        List<String> first = storer.replaceConstants(before);
+        List<String> second = storer.replaceConstants(after);
+        List<String> third = new Storer(rootDir).replaceConstants(after);
+
+        Assertions.assertEquals(Collections.emptyList(), first);
+        Assertions.assertEquals(Arrays.asList("p.K$In.REMOVED", "p.K.CHANGED", "p.K.RETYPED"), second);
+        Assertions.assertEquals(Collections.emptyList(), third);
+        Assertions.assertTrue(storer.holdsOnlyConstants());
+        storer.save("p.ATest", "", createDependencies(1));
+        Assertions.assertFalse(storer.holdsOnlyConstants());
+    }
+
+    @Test
+    public void aLongOrUnprintableConstantIsComparedExactly() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        // The longest constant a class file holds.
+        char[] longest = new char[65535];
+        Arrays.fill(longest, 'a');
+        Map<String, String> constants = new HashMap<String, String>();
+        constants.put("p.K.NUL", "Ljava/lang/String; a\0b");
+        constants.put("p.K.SURROGATE", "Ljava/lang/String; \ud800");
+        constants.put("p.K.ZERO_WIDTH_SPACE", "Ljava/lang/String; a\u200bb");
+        constants.put("p.K.LONGEST", "Ljava/lang/String; " + new String(longest));
+
+        Assertions.assertEquals(Collections.emptyList(), storer.replaceConstants(constants));
+        Assertions.assertEquals(Collections.emptyList(), storer.replaceConstants(constants));
+        longest[longest.length - 1] = 'b';
+        constants.put("p.K.LONGEST", "Ljava/lang/String; " + new String(longest));
+        Assertions.assertEquals(Arrays.asList("p.K.LONGEST"), storer.replaceConstants(constants));
+    }
+
+    @Test
+    public void aDatabaseWithoutConstantsKeepsItsDependencies() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        Set<RegData> dependencies = createDependencies(2);
+        new Storer(rootDir).save("p.ATest", "", dependencies);
+        try (Connection connection = openAsAnotherJvm(";NON_KEYWORDS=VALUE");
+                Statement statement = connection.createStatement()) {
+            statement.execute("DROP TABLE Constant");
+        }
+
+        Assertions.assertFalse(new Storer(rootDir).holdsOnlyConstants());
+        Assertions.assertEquals("", warnings.toString());
+        Storer storer = new Storer(rootDir);
+        Assertions.assertEquals(Collections.emptyList(),
+                storer.replaceConstants(Collections.singletonMap("p.K.NAME", "I 1")));
+        Assertions.assertEquals(Arrays.asList("p.K.NAME"),
+                storer.replaceConstants(Collections.singletonMap("p.K.NAME", "I 2")));
+        Assertions.assertEquals(Arrays.asList("p.K.NAME"),
+                storer.replaceConstants(Collections.<String, String>emptyMap()));
+        Assertions.assertEquals(toTexts(dependencies), toTexts(storer.load("p.ATest", "")));
+    }
+
+    @Test
+    public void anUnusableDatabaseNamesNoConstant() throws Exception {
+        // H2's failed open can keep a file locked: one directory per cause.
+        File text = createDatabaseWithAConstant("text");
+        Files.write(text.toPath(), "not a database".getBytes(StandardCharsets.UTF_8));
+        File directory = createDatabaseWithAConstant("directory");
+        Files.delete(directory.toPath());
+        Files.createDirectory(directory.toPath());
+
+        for (File database : Arrays.asList(text, directory)) {
+            File rootDir = Config.createRootDir(database.getParentFile());
+            Assertions.assertFalse(new Storer(rootDir).holdsOnlyConstants(), database.getPath());
+            Assertions.assertEquals(Collections.emptyList(),
+                    new Storer(rootDir).replaceConstants(Collections.<String, String>emptyMap()), database.getPath());
+        }
+        Assertions.assertEquals("", warnings.toString());
+    }
+
+    private File createDatabaseWithAConstant(String module) throws Exception {
+        File database = new File(folder, module + "/cocounit.mv.db");
+        Files.createDirectory(database.getParentFile().toPath());
+        Storer storer = new Storer(Config.createRootDir(database.getParentFile()));
+        storer.replaceConstants(Collections.singletonMap("p.K.NAME", "I 1"));
+        Assertions.assertTrue(storer.holdsOnlyConstants(), "the constant is not stored");
+        return database;
     }
 
     /** Calls an H2 method; the test class path lacks H2. */

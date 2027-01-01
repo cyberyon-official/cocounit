@@ -26,8 +26,11 @@ _Avoid_: hash value, fingerprint
 A file a test class read while it ran, recorded as a dependency only when `tracking` lists its extension.
 
 **Database**:
-The record of a module's test classes and their dependencies: the H2 file `cocounit.mv.db`, beside the module's `pom.xml`.
+The record of a module's test classes, their dependencies and the module's constants: the H2 file `cocounit.mv.db`, beside the module's `pom.xml`.
 _Avoid_: coverage file, cache
+
+**Constant**:
+A `static final` primitive or `String` whose value the compiler copies into the classes that use it. Its name is its class's binary name, a dot, then the field: `p.K$In.NAME`.
 
 **Segment**:
 One part of a dependency's path in the database: a folder, a package, a jar, or a root (the module, its project or the local Maven repository), which lets the database move.

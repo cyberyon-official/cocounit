@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS Test(
     UNIQUE (className, methodName)
 );
 
+CREATE TABLE IF NOT EXISTS Constant(
+    name VARCHAR PRIMARY KEY,
+    value VARCHAR NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS Dependency(
     testId INTEGER NOT NULL,
     checksumId INTEGER NOT NULL,

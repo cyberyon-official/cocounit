@@ -8,7 +8,7 @@ and cleaned.
 
 - **Only `Storer` opens the database.** `FileRecorder` ignores what the driver reads because `Storer` is on the stack, and `CoverageMonitor` ignores H2's own `cocounit.*` files, the hold's copy, and Cocounit's own jar, which H2's threads read. Check: review.
 - **The tables are created by `schema.sql`, in the resources of `cocounit-core`.** SQL that defines tables is hard to read inside Java strings; queries stay in `Storer`. Check: review.
-- **A database error never fails the build and never skips a test.** `Storer` warns once per build and database, then loads nothing, so the tests run; a read-only file is such a cause, and stays unchanged. Check: review.
+- **A database error never fails the build and never skips a test.** `Storer` warns once per build and database, then loads nothing, so the tests run; a read-only file is such a cause, and stays unchanged. The check of the constants is silent on an error. Check: review.
 - **The driver stays out of the project's classes.** It has its own class loader, and `DriverManager` is never used, so the project gets its own driver. Check: review.
 - **Paths start at a symbolic root.** An absolute path makes the database useless once the project moves. Check: review.
 - **Unique keys are the only indexes.** Another index makes the database larger and each save slower. Check: review.
@@ -32,5 +32,6 @@ and cleaned.
 
 - **A damaged database, or one written by another H2 version, is deleted with a warning**, and every test runs as on a first build. Check: review.
 - **A read-only database is not damaged.** Cocounit warns once that it cannot use it, loads nothing, runs every test and leaves the file unchanged. Check: review.
+- **Removing the last constant of a module without a recorded test class deletes its database**, unless a program holds it: the summary line would take the empty file for unusable dependencies. Check: review.
 - **`cocounit:clean` deletes the database, H2's files beside it and the hold's copy.** While a build holds the database, it deletes none of them and warns: a held file deleted breaks the build that holds it. Check: review.
 - **A `;` in the module's path gets a warning, and all its tests run.** H2 reads a `;` in the path as the start of its settings. Check: review.
