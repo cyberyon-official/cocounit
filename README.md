@@ -76,6 +76,7 @@ of version control.
 | `forceall` (`cocounit.forceall`) | `false` | Run all tests (dependencies are still collected). |
 | `forcefailing` (`cocounit.forcefailing`) | `false` | Also run tests that failed last time, even if not affected. |
 | `methodselection` (`cocounit.methodselection`) | `false` | Experimental: select JUnit 5+ test methods (see below). |
+| `deferredrecording` (`cocounit.deferredrecording`) | `false` | Start the next test class before the previous one is recorded: the checksums of its class files and its save move to the background. A test class left unsaved, e.g. by a killed test JVM, runs again at the next build. Gains nothing with `reuseForks=false`. |
 | `tracking` (`cocounit.tracking`) | | Extensions of the files to record when tests read them, so a test runs again when one of them changes (see [File dependencies](#file-dependencies)). |
 | `parentdir` (`cocounit.parentdir`) | `${basedir}` | Parent of the `.cocounit` directory, and folder of `cocounit.mv.db`. |
 | `xargs` (`cocounit.xargs`) | | Additional options of the selection and the test JVMs, e.g. `hash.algorithm=MD5,debug=true`. They override the parameters. |

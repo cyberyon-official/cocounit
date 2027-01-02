@@ -22,6 +22,7 @@ import java.io.FileDescriptor;
 import java.net.InetAddress;
 import java.security.Permission;
 
+import pro.cyberyon.cocounit.data.DeferredRecorder;
 import pro.cyberyon.cocounit.data.Storer;
 import pro.cyberyon.cocounit.monitor.CoverageMonitor;
 import pro.cyberyon.cocounit.research.Research;
@@ -67,7 +68,8 @@ public class FileRecorder extends SecurityManager {
         if (isRelevant(aFile)) {
             // The monitor's own lookup reads are no test's dependency.
             if (!isOnStack(3, MY_NAME) && !isOnStack(0, Storer.class.getName())
-                    && !isOnStack(0, CoverageMonitor.class.getName())) {
+                    && !isOnStack(0, CoverageMonitor.class.getName())
+                    && !isOnStack(0, DeferredRecorder.class.getName())) {
                 CoverageMonitor.addFileURL(new File(aFile));
             }
         }

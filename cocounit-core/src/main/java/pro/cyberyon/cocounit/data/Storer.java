@@ -20,6 +20,7 @@ package pro.cyberyon.cocounit.data;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.lang.reflect.InvocationTargetException;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -46,6 +47,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -134,6 +136,17 @@ public final class Storer {
      */
     private static final String COUNT_SESSIONS = "(SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS)";
 
+    private static final String SELECT_TABLE = "SELECT 1 FROM INFORMATION_SCHEMA.TABLES"
+            + " WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ?";
+
+    /** schema.sql creates it last. */
+    private static final String LAST_TABLE = "DEPENDENCY";
+
+    /** Files of earlier versions lack it. */
+    private static final String UNSAVED_TABLE = "UNSAVEDRECORD";
+
+    private static final String DELETE_UNSAVED = "DELETE FROM UnsavedRecord WHERE className = ?";
+
     /** Only this session, and chunks filled below the bound. */
     private static final String SELECT_IS_SPARSE = "SELECT " + COUNT_SESSIONS + " = 1 AND (SELECT CAST(SETTING_VALUE"
             + " AS INT) FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.CHUNKS_FILL_RATE') < %d";
@@ -155,6 +168,9 @@ public final class Storer {
 
     /** Symbolic root to the URL of its current directory */
     private final Map<String, String> mRoots = new LinkedHashMap<String, String>();
+
+    /** The JVM's own: Surefire replaces System.err, mute after the last test. */
+    private final PrintStream mErrors = System.err;
 
     private boolean mIsOff;
 
@@ -198,6 +214,18 @@ public final class Storer {
      * Removes the dependencies of all test methods of a test class.
      */
     public synchronized void removeMethodDependencies(String className) {
+        delete("DELETE FROM Dependency WHERE testId IN"
+                + " (SELECT id FROM Test WHERE className = ? AND methodName <> '')", className);
+    }
+
+    /**
+     * Removes the unsaved record of a test class.
+     */
+    public synchronized void removeUnsaved(String className) {
+        delete(DELETE_UNSAVED, className);
+    }
+
+    private void delete(String sql, String className) {
         // @Research(if statement).
         if (mIsOff || mDatabase.length() == 0 || !Config.X_DEPENDENCIES_SAVE_V) {
             return;
@@ -205,8 +233,7 @@ public final class Storer {
         try {
             retry(() -> {
                 try (Connection connection = open(false)) {
-                    update(connection, "DELETE FROM Dependency WHERE testId IN"
-                            + " (SELECT id FROM Test WHERE className = ? AND methodName <> '')", className);
+                    update(connection, sql, className);
                 }
                 return null;
             });
@@ -219,6 +246,14 @@ public final class Storer {
      * Replaces the dependencies that {@link #load} returns.
      */
     public synchronized void save(String className, String methodName, Set<RegData> regData) {
+        save(className, Collections.singletonMap(methodName, regData));
+    }
+
+    /**
+     * Replaces the dependencies of a test class and its methods, by method name, in one transaction.
+     * An empty method name means the test class, whose unsaved record it removes.
+     */
+    public synchronized void save(String className, Map<String, Set<RegData>> dependencies) {
         // @Research(if statement).
         if (mIsOff || !Config.X_DEPENDENCIES_SAVE_V) {
             return;
@@ -226,16 +261,24 @@ public final class Storer {
         try {
             retry(() -> {
                 try (Connection connection = open(false)) {
-                    begin(connection);
-                    update(connection, "MERGE INTO Test(className, methodName) KEY(className, methodName)"
-                            + " VALUES (?, ?)", className, methodName);
-                    int testId;
-                    try (PreparedStatement select = connection.prepareStatement(
-                            "SELECT id FROM Test WHERE className = ? AND methodName = ?")) {
-                        testId = selectId(select, className, methodName);
+                    begin(connection, UNSAVED_TABLE, LAST_TABLE);
+                    // The class first: it inserts its methods' segments in order.
+                    for (Map.Entry<String, Set<RegData>> test
+                            : new TreeMap<String, Set<RegData>>(dependencies).entrySet()) {
+                        String methodName = test.getKey();
+                        update(connection, "MERGE INTO Test(className, methodName) KEY(className, methodName)"
+                                + " VALUES (?, ?)", className, methodName);
+                        int testId;
+                        try (PreparedStatement select = connection.prepareStatement(
+                                "SELECT id FROM Test WHERE className = ? AND methodName = ?")) {
+                            testId = selectId(select, className, methodName);
+                        }
+                        update(connection, "DELETE FROM Dependency WHERE testId = ?", testId);
+                        saveDependencies(connection, testId, test.getValue());
                     }
-                    update(connection, "DELETE FROM Dependency WHERE testId = ?", testId);
-                    saveDependencies(connection, testId, regData);
+                    if (dependencies.containsKey("")) {
+                        update(connection, DELETE_UNSAVED, className);
+                    }
                     connection.commit();
                     // Its failure is the disk's: it warns like a failed save.
                     compactIfSparse(connection, 75);
@@ -245,6 +288,19 @@ public final class Storer {
         } catch (Exception | LinkageError ex) {
             turnOff(ex);
         }
+    }
+
+    /**
+     * Returns the build of each unsaved record, by test class.
+     */
+    public synchronized Map<String, String> loadUnsavedBuilds() {
+        Map<String, String> builds = new HashMap<String, String>();
+        if (!select(SELECT_TABLE, UNSAVED_TABLE).isEmpty()) {
+            for (String[] row : select("SELECT className, build FROM UnsavedRecord")) {
+                builds.put(row[0], row[1]);
+            }
+        }
+        return builds;
     }
 
     /**
@@ -317,7 +373,7 @@ public final class Storer {
         try {
             retry(() -> {
                 try (Connection connection = open(false)) {
-                    begin(connection);
+                    begin(connection, UNSAVED_TABLE, LAST_TABLE);
                     update(connection, "MERGE INTO Test(className, methodName, failing)"
                             + " KEY(className, methodName) VALUES (?, '', ?)", className, isFailing ? 1 : 0);
                     connection.commit();
@@ -339,7 +395,7 @@ public final class Storer {
                 Map<String, String> stored = new TreeMap<String, String>();
                 boolean isLeftEmpty = false;
                 try (Connection connection = open(false)) {
-                    begin(connection);
+                    begin(connection, "CONSTANT", LAST_TABLE);
                     try (Statement statement = connection.createStatement();
                             ResultSet result = statement.executeQuery("SELECT name, value FROM Constant")) {
                         while (result.next()) {
@@ -397,6 +453,15 @@ public final class Storer {
 
     /** Compacts a sparse file, copies it, then serves it until {@link #release}. */
     public void hold() {
+        hold(null, Collections.<String>emptyList());
+    }
+
+    /**
+     * Same as {@link #hold()}, and marks the record of each recorded test class as unsaved.
+     * Leaves out the skipped ones (binary names) and those an earlier build marked.
+     * A null build marks none.
+     */
+    public void hold(String build, Collection<String> skippedClasses) {
         File module = mDatabase.getParentFile();
         File copy = new File(module, Names.DATABASE_FILE_NAME + ".held");
         try {
@@ -417,7 +482,14 @@ public final class Storer {
             Connection connection = open(false);
             String keptAt;
             try {
-                begin(connection);
+                int numOfMarked = 0;
+                if (build == null) {
+                    // Another table would change an earlier version's file.
+                    begin(connection, LAST_TABLE);
+                } else {
+                    begin(connection, UNSAVED_TABLE, LAST_TABLE);
+                    numOfMarked = markUnsaved(connection, build, skippedClasses);
+                }
                 connection.commit();
                 if (length == 0) {
                     // A holder killed early would leave a file without tables.
@@ -425,7 +497,8 @@ public final class Storer {
                 }
                 String opened = selectOpened(connection);
                 // A save since the copy moves the length or modification time.
-                boolean isKept = opened != null && modified != null && mDatabase.length() == length
+                boolean isKept = numOfMarked == 0 && opened != null && modified != null
+                        && mDatabase.length() == length
                         && modified.equals(Files.getLastModifiedTime(mDatabase.toPath()));
                 keptAt = isKept ? opened : null;
             } catch (Exception ex) {
@@ -546,11 +619,33 @@ public final class Storer {
         }
     }
 
-    private static void begin(Connection connection) throws IOException, SQLException {
+    /** Creates the tables when one of these is missing. */
+    private static void begin(Connection connection, String... tables) throws IOException, SQLException {
         connection.setAutoCommit(false);
-        byte[] schema = FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql"));
-        try (Statement statement = connection.createStatement()) {
-            statement.executeUpdate(new String(schema, StandardCharsets.UTF_8));
+        boolean isComplete = true;
+        for (String table : tables) {
+            try (PreparedStatement select = connection.prepareStatement(SELECT_TABLE);
+                    ResultSet result = bind(select, table).executeQuery()) {
+                isComplete &= result.next();
+            }
+        }
+        // Even creating nothing makes H2 block readers until the commit.
+        if (!isComplete) {
+            byte[] schema = FileUtil.loadBytes(Storer.class.getResourceAsStream("schema.sql"));
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate(new String(schema, StandardCharsets.UTF_8));
+            }
+            connection.commit();
+        }
+    }
+
+    private static int markUnsaved(Connection connection, String build, Collection<String> skippedClasses)
+            throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO UnsavedRecord(className, build)"
+                + " SELECT className, ? FROM Test WHERE methodName = ''"
+                + " AND className NOT IN (SELECT className FROM UnsavedRecord)"
+                + " AND className NOT IN (SELECT * FROM UNNEST(CAST(? AS VARCHAR ARRAY)))")) {
+            return bind(insert, build, skippedClasses.toArray(new String[0])).executeUpdate();
         }
     }
 
@@ -968,8 +1063,14 @@ public final class Storer {
                 return;
             }
         }
-        System.err.println("WARNING: Cocounit cannot use " + mDatabase + " (" + cause + "): it runs the tests whose"
+        String warning = "WARNING: Cocounit cannot use " + mDatabase + " (" + cause + "): it runs the tests whose"
                 + " dependencies it cannot read, and records nothing more in this JVM. Causes and remedies:"
-                + " https://github.com/cyberyon-official/cocounit#database");
+                + " https://github.com/cyberyon-official/cocounit#database";
+        if (Config.DEFERRED_RECORDING_V) {
+            // Surefire stops reading this stream at a byte its charset refuses.
+            mErrors.println(warning.replaceAll("[^\\p{ASCII}]", "?"));
+        } else {
+            System.err.println(warning);
+        }
     }
 }

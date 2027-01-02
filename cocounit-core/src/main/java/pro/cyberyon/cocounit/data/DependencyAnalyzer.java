@@ -20,11 +20,14 @@ package pro.cyberyon.cocounit.data;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.hash.Hasher;
@@ -59,6 +62,12 @@ public final class DependencyAnalyzer {
     /** dependencies.append */
     private final boolean mDependenciesAppend;
 
+    /** Test classes that had a record when they last started */
+    private final Set<String> mRecordedClasses;
+
+    /** Build of each unsaved record; null until this JVM's only read */
+    private Map<String, String> mUnsavedBuilds;
+
     /**
      * Constructor.
      */
@@ -70,6 +79,7 @@ public final class DependencyAnalyzer {
         this.mDependenciesAppend = Config.DEPENDENCIES_APPEND_V;
 
         this.mFullTestName2Rerun = new HashMap<String, Boolean>();
+        this.mRecordedClasses = new HashSet<String>();
     }
 
     public synchronized void beginCoverage(String name) {
@@ -77,7 +87,9 @@ public final class DependencyAnalyzer {
     }
     
     public synchronized void endCoverage(String name) {
-        endCoverage(name, true);
+        saveTestDependencies(name, "", CoverageMonitor.getURLs());
+        // Clean monitor after the test finished the execution
+        CoverageMonitor.clean();
     }
 
     public synchronized boolean isAffected(String name) {
@@ -116,30 +128,6 @@ public final class DependencyAnalyzer {
     }
 
     /**
-     * This method should be invoked to indicated that coverage measurement
-     * should end. In JUnit it is expected that this method will be invoked to
-     * measure coverage for a test class.
-     * 
-     * @param className
-     *            Tag used to identify this coverage measure.
-     */
-    public synchronized void endClassCoverage(String className) {
-        endClassCoverage(className, true);
-    }
-
-    /**
-     * Same as {@link #endClassCoverage(String)}, but the collected
-     * dependencies are kept (not cleaned) after they are saved if
-     * isCleanCollected is false.
-     */
-    public synchronized void endClassCoverage(String className, boolean isCleanCollected) {
-        if (isOnMustRunList(className)) {
-            return;
-        }
-        endCoverage(className, isCleanCollected);
-    }
-    
-    /**
      * Checks if class is affected since the last run.
      * 
      * @param className
@@ -152,10 +140,8 @@ public final class DependencyAnalyzer {
         if (isOnMustRunList(className)) {
             return true;
         }
-        boolean isAffected = true;
         String fullMethodName = className + "." + CLASS_EXT;
-        Set<RegData> regData = mStorer.load(className, "");
-        isAffected = isAffected(regData);
+        boolean isAffected = hasEarlierUnsaved(className) || isAffected(mStorer.load(className, ""));
         recordTestAffectedOutcome(fullMethodName, isAffected);
         return isAffected;
     }
@@ -167,20 +153,7 @@ public final class DependencyAnalyzer {
      * Recorded ones that are now missing stay.
      */
     public synchronized void saveTestDependencies(String className, String testName, String[] externalForms) {
-        Map<String, String> hashes = mHasher.hashExternalForms(externalForms);
-        // A run without the class cannot record it.
-        // Keep it: its return affects the test.
-        String[] earlier = extractExternalForms(mStorer.load(className, testName));
-        for (Entry<String, String> entry : mHasher.hashExternalForms(earlier).entrySet()) {
-            if (entry.getValue().startsWith(Hasher.MISSING)) {
-                hashes.put(entry.getKey(), entry.getValue());
-            }
-        }
-        Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
-        for (Entry<String, String> entry : hashes.entrySet()) {
-            regData.add(new RegData(entry.getKey(), entry.getValue()));
-        }
-        mStorer.save(className, testName, regData);
+        mStorer.save(className, testName, toRegData(className, testName, mHasher.hashExternalForms(externalForms)));
     }
 
     /**
@@ -188,7 +161,7 @@ public final class DependencyAnalyzer {
      * dependencies are not known or any of them changed.
      */
     public synchronized boolean isTestAffected(String className, String testName) {
-        return isAffected(mStorer.load(className, testName));
+        return hasEarlierUnsaved(className) || isAffected(mStorer.load(className, testName));
     }
 
     /**
@@ -221,7 +194,69 @@ public final class DependencyAnalyzer {
         return mHasher.describeChecksums();
     }
 
+    /**
+     * Saves the dependencies of a test class and of its tests, by name.
+     * Recorded ones that are now missing stay.
+     */
+    public synchronized void saveRecord(String className, Supplier<Map<String, String>> checksums,
+            Map<String, String[]> testURLs) {
+        if (isOnMustRunList(className)) {
+            return;
+        }
+        Map<String, String> hashes = checksums.get();
+        Map<String, Set<RegData>> dependencies = new HashMap<String, Set<RegData>>();
+        for (Entry<String, String[]> entry : testURLs.entrySet()) {
+            Map<String, String> testHashes = new HashMap<String, String>(hashes);
+            testHashes.keySet().retainAll(new HashSet<String>(Arrays.asList(entry.getValue())));
+            dependencies.put(entry.getKey(), toRegData(className, entry.getKey(), testHashes));
+        }
+        dependencies.put("", toRegData(className, "", hashes));
+        mStorer.save(className, dependencies);
+    }
+
+    /**
+     * Returns whether the test class had an unsaved record; its next checks no longer count it.
+     */
+    public synchronized boolean forgetUnsaved(String className) {
+        return getUnsavedBuilds().remove(className) != null;
+    }
+
+    /**
+     * Returns whether the test class had a record when it started.
+     */
+    public synchronized boolean hasRecord(String className) {
+        return mRecordedClasses.contains(className);
+    }
+
     // INTERNAL
+
+    /** Call it before a load, which its failed read leaves empty. */
+    private boolean hasEarlierUnsaved(String className) {
+        return !getUnsavedBuilds().getOrDefault(className, Config.BUILD_V).equals(Config.BUILD_V);
+    }
+
+    private Map<String, String> getUnsavedBuilds() {
+        if (mUnsavedBuilds == null) {
+            mUnsavedBuilds = mStorer.loadUnsavedBuilds();
+        }
+        return mUnsavedBuilds;
+    }
+
+    private Set<RegData> toRegData(String className, String testName, Map<String, String> hashes) {
+        // A run without the class cannot record it.
+        // Keep it: its return affects the test.
+        String[] earlier = extractExternalForms(mStorer.load(className, testName));
+        for (Entry<String, String> entry : mHasher.hashExternalForms(earlier).entrySet()) {
+            if (entry.getValue().startsWith(Hasher.MISSING)) {
+                hashes.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
+        Set<RegData> regData = new TreeSet<RegData>(new RegData.RegComparator());
+        for (Entry<String, String> entry : hashes.entrySet()) {
+            regData.add(new RegData(entry.getKey(), entry.getValue()));
+        }
+        return regData;
+    }
 
     /**
      * We identify cases that are currently (almost) impossible to
@@ -266,18 +301,23 @@ public final class DependencyAnalyzer {
             System.exit(1);
         }
 
+        Set<RegData> regData = mStorer.load(className, "");
+        if (regData.isEmpty()) {
+            mRecordedClasses.remove(className);
+        } else {
+            mRecordedClasses.add(className);
+        }
+
         // Check if test has been seen; this can happen when a test is in
         // Parameterized class or if the same test is invoked twice (which is
         // present in some projects: as part of a test suite and separate).
         // We force the execution as the execution may differ and we union
         // the coverage (load the old one and new one will be appended).
         if (mFullTestName2Rerun.containsKey(fullMethodName)) {
-            Set<RegData> regData = mStorer.load(className, "");
             CoverageMonitor.addURLs(extractExternalForms(regData));
             return mFullTestName2Rerun.get(fullMethodName);
         }
 
-        Set<RegData> regData = mStorer.load(className, "");
         boolean isAffected = isAffected(regData);
         if (isRecordAffectedOutcome) {
             recordTestAffectedOutcome(fullMethodName, isAffected);
@@ -308,14 +348,6 @@ public final class DependencyAnalyzer {
         return externalForms;
     }
     
-    private void endCoverage(String className, boolean isCleanCollected) {
-        saveTestDependencies(className, "", CoverageMonitor.getURLs());
-        // Clean monitor after the test finished the execution
-        if (isCleanCollected) {
-            CoverageMonitor.clean();
-        }
-    }
-
     /**
      * Hashes files and compares with the old hashes. If any hash is different,
      * returns true; false otherwise.

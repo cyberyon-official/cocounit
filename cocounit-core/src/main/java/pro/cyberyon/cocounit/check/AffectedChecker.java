@@ -167,6 +167,9 @@ public class AffectedChecker {
 
         // A read-write fallback writes a chunk: one read for all classes.
         List<String> testClasses = storer.loadTestClasses();
+        // A failed read leaves the dependencies below empty: all tests run.
+        Map<String, String> unsavedBuilds = storer.loadUnsavedBuilds();
+        String build = options.getProperty(Config.BUILD_N, "");
         Map<String, Set<RegData>> dependencies = storer.loadClassDependencies();
         for (String className : testClasses) {
             allClasses.add(className);
@@ -176,7 +179,7 @@ public class AffectedChecker {
                         : recorded.getHash().replace(Hasher.ELSEWHERE, "").replace(Hasher.MISSING, "");
                 toRead.add(new RegData(urlToRead.apply(recorded.getURLExternalForm()), checksum));
             }
-            if (analyzer.isAffected(toRead)) {
+            if (!unsavedBuilds.getOrDefault(className, build).equals(build) || analyzer.isAffected(toRead)) {
                 affectedClasses.add(className);
             }
         }
