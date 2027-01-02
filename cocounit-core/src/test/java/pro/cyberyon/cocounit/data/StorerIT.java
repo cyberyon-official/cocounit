@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -618,6 +619,157 @@ public class StorerIT {
     }
 
     @Test
+    public void theDependencyReadsDoNotGrowWithTheCheckedClasses() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        Storer saver = new Storer(rootDir);
+        RegData shared = createUpToDateDependency(folder, "shared");
+        List<String> testClasses = new ArrayList<String>();
+        for (int i = 0; i < 30; i++) {
+            testClasses.add("p.Test" + i);
+            saver.save("p.Test" + i, "",
+                    new HashSet<RegData>(Arrays.asList(shared, createUpToDateDependency(folder, "file" + i))));
+        }
+
+        DependencyReads ownRead;
+        DependencyReads oneClass;
+        DependencyReads threeClasses;
+        DependencyReads thirtyClasses;
+        try (Connection server = openAsAnotherJvm(";AUTO_SERVER=TRUE;NON_KEYWORDS=VALUE");
+                Statement statement = server.createStatement()) {
+            ownRead = readDependencies(statement, () -> new Storer(rootDir).load("p.Test0", ""));
+            oneClass = readDependencies(statement,
+                    () -> assertNoneAffected(rootDir, Collections.nCopies(3, "p.Test0")));
+            threeClasses = readDependencies(statement, () -> assertNoneAffected(rootDir, testClasses.subList(0, 3)));
+            thirtyClasses = readDependencies(statement, () -> assertNoneAffected(rootDir, testClasses));
+        }
+
+        Assertions.assertTrue(oneClass.numOfPathReads > 0, "H2 recorded no read of the checks");
+        Assertions.assertEquals(ownRead.numOfRowsMax, oneClass.numOfRowsMax, "one class reads more than its own rows");
+        Assertions.assertTrue(threeClasses.numOfPathReads > 0, "H2 recorded no read of the checks");
+        Assertions.assertEquals(threeClasses.numOfPathReads, thirtyClasses.numOfPathReads);
+        Assertions.assertTrue(threeClasses.numOfIdReads <= 3 + 1, threeClasses.numOfIdReads + " id queries");
+        Assertions.assertTrue(thirtyClasses.numOfIdReads <= 30 + 1, thirtyClasses.numOfIdReads + " id queries");
+    }
+
+    @Test
+    public void aRecordSavedAfterTheGroupedReadDecidesTheCheck() throws Exception {
+        for (boolean isSavedByTheSameStorer : new boolean[] { true, false }) {
+            File module = new File(folder, "same" + isSavedByTheSameStorer);
+            Files.createDirectory(module.toPath());
+            File rootDir = Config.createRootDir(module);
+            RegData upToDate = createUpToDateDependency(module, "file");
+            RegData outdated = new RegData(upToDate.getURLExternalForm(), "0");
+            RegData otherOutdated = new RegData(createUpToDateDependency(module, "other").getURLExternalForm(), "0");
+            Storer checker = new Storer(rootDir);
+            for (String testClass : Arrays.asList("p.FirstTest", "p.SecondTest", "p.UpToDateTest")) {
+                checker.save(testClass, "", Collections.singleton(upToDate));
+            }
+            checker.save("p.OutdatedTest", "", Collections.singleton(outdated));
+            DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(), checker);
+            Assertions.assertFalse(analyzer.isClassAffected("p.FirstTest"));
+            Assertions.assertFalse(analyzer.isClassAffected("p.SecondTest"));
+
+            Storer saver = isSavedByTheSameStorer ? checker : new Storer(rootDir);
+            saver.save("p.UpToDateTest", "", new HashSet<RegData>(Arrays.asList(upToDate, otherOutdated)));
+            saver.save("p.OutdatedTest", "", Collections.singleton(upToDate));
+            saver.save("p.UnrecordedTest", "", Collections.singleton(upToDate));
+
+            String saved = "saved by the same Storer: " + isSavedByTheSameStorer;
+            Assertions.assertTrue(analyzer.isClassAffected("p.UpToDateTest"), saved);
+            Assertions.assertFalse(analyzer.isClassAffected("p.OutdatedTest"), saved);
+            Assertions.assertFalse(analyzer.isClassAffected("p.UnrecordedTest"), saved);
+        }
+    }
+
+    @Test
+    public void aFailedReadRunsEveryClassCheckedFromIt() throws Exception {
+        // The grouped read fails: the third class lacks a checksum.
+        Storer storer = new Storer(Config.createRootDir(folder));
+        RegData ofThird = saveThreeClasses(folder, storer);
+        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(), storer);
+        Assertions.assertFalse(analyzer.isClassAffected("p.FirstTest"));
+        try (Connection connection = openAsAnotherJvm(";NON_KEYWORDS=VALUE");
+                Statement statement = connection.createStatement()) {
+            Assertions.assertEquals(1,
+                    statement.executeUpdate("DELETE FROM Checksum WHERE value = '" + ofThird.getHash() + "'"));
+        }
+
+        Assertions.assertTrue(analyzer.isClassAffected("p.SecondTest"), "its grouped read failed");
+        Assertions.assertTrue(analyzer.isClassAffected("p.ThirdTest"));
+        Assertions.assertEquals(2, warnings.toString().split("WARNING: Cocounit", -1).length, warnings.toString());
+
+        // The query after a good grouped read fails.
+        File module = new File(folder, "text");
+        Files.createDirectory(module.toPath());
+        Storer textStorer = new Storer(Config.createRootDir(module));
+        saveThreeClasses(module, textStorer);
+        DependencyAnalyzer textAnalyzer = new DependencyAnalyzer(Config.createHasher(), textStorer);
+        Assertions.assertFalse(textAnalyzer.isClassAffected("p.FirstTest"));
+        Assertions.assertFalse(textAnalyzer.isClassAffected("p.SecondTest"));
+        Files.write(new File(module, "cocounit.mv.db").toPath(), "not a database".getBytes(StandardCharsets.UTF_8));
+
+        Assertions.assertTrue(textAnalyzer.isClassAffected("p.ThirdTest"));
+        Assertions.assertEquals(3, warnings.toString().split("WARNING: Cocounit", -1).length, warnings.toString());
+    }
+
+    /** Each class gets its own file; returns the dependency of the third. */
+    private static RegData saveThreeClasses(File module, Storer storer) throws Exception {
+        RegData dependency = null;
+        for (String name : Arrays.asList("First", "Second", "Third")) {
+            dependency = createUpToDateDependency(module, name);
+            storer.save("p." + name + "Test", "", Collections.singleton(dependency));
+        }
+        return dependency;
+    }
+
+    /** Checks the classes as a new test JVM does. */
+    private static void assertNoneAffected(File rootDir, List<String> testClasses) {
+        DependencyAnalyzer analyzer = new DependencyAnalyzer(Config.createHasher(), new Storer(rootDir));
+        for (String testClass : testClasses) {
+            Assertions.assertFalse(analyzer.isClassAffected(testClass), testClass);
+        }
+    }
+
+    /** What H2 ran on the table Dependency. */
+    private static final class DependencyReads {
+        private int numOfPathReads;
+        private int numOfIdReads;
+        private int numOfRowsMax;
+    }
+
+    private static DependencyReads readDependencies(Statement server, Runnable loads) throws SQLException {
+        // Switching the statistics off clears them.
+        server.execute("SET QUERY_STATISTICS FALSE");
+        server.execute("SET QUERY_STATISTICS TRUE");
+        loads.run();
+        DependencyReads reads = new DependencyReads();
+        try (ResultSet result = server.executeQuery("SELECT SQL_STATEMENT, EXECUTION_COUNT, MAX_ROW_COUNT"
+                + " FROM INFORMATION_SCHEMA.QUERY_STATISTICS")) {
+            while (result.next()) {
+                String sql = result.getString(1);
+                if (!sql.contains("Dependency")) {
+                    continue;
+                }
+                if (sql.contains("JOIN File ")) {
+                    reads.numOfPathReads += result.getInt(2);
+                } else {
+                    reads.numOfIdReads += result.getInt(2);
+                }
+                reads.numOfRowsMax = Math.max(reads.numOfRowsMax, result.getInt(3));
+            }
+        }
+        return reads;
+    }
+
+    /** Writes a file whose content is its name. */
+    private static RegData createUpToDateDependency(File directory, String name) throws Exception {
+        File file = new File(directory, name + ".txt");
+        Files.write(file.toPath(), name.getBytes(StandardCharsets.UTF_8));
+        String externalForm = file.toURI().toURL().toExternalForm();
+        return new RegData(externalForm, Config.createHasher().hashURL(externalForm));
+    }
+
+    @Test
     public void onlyAChangedOutcomeIsWritten() throws Exception {
         File rootDir = Config.createRootDir(folder);
         Storer storer = new Storer(rootDir);
@@ -804,6 +956,7 @@ public class StorerIT {
             for (String insert : Arrays.asList("Segment(parentId, name, kind) SELECT X, X, 'DIRECTORY'",
                     "File(segmentId, name, kind) SELECT X, X, 'CLASS'", "Checksum(fileId, value) SELECT X, X",
                     "Test(className, methodName) SELECT 'p.Test' || X, ''",
+                    "Constant(name, value) SELECT 'p.K.NAME' || X, 'I ' || X",
                     "UnsavedRecord(className, build) SELECT 'p.Test' || X, ''",
                     "Dependency(testId, checksumId) SELECT X, X")) {
                 statement.execute("INSERT INTO " + insert + " FROM SYSTEM_RANGE(1, 1000)");
@@ -826,8 +979,8 @@ public class StorerIT {
                 }
             }
         }
-        // Six tables, their unique indexes and H2's own catalog.
-        Assertions.assertEquals(13, pages.size(), pages.toString());
+        // Seven tables, their unique indexes and H2's own catalog.
+        Assertions.assertEquals(15, pages.size(), pages.toString());
 
         List<String> kept = new ArrayList<String>();
         try {
@@ -862,6 +1015,101 @@ public class StorerIT {
             Storer.release();
         }
         Assertions.assertEquals(new ArrayList<String>(), kept);
+    }
+
+    @Test
+    public void aChangedOrRemovedConstantIsNamedOnce() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        Storer storer = new Storer(rootDir);
+        Map<String, String> before = new LinkedHashMap<String, String>();
+        before.put("p.K.RETYPED", "I 1");
+        before.put("p.K.CHANGED", "Ljava/lang/String; first");
+        before.put("p.K.KEPT", "I 1");
+        before.put("p.K$In.REMOVED", "J 1");
+        Map<String, String> after = new LinkedHashMap<String, String>(before);
+        after.put("p.K.RETYPED", "J 1");
+        after.put("p.K.CHANGED", "Ljava/lang/String; second");
+        after.put("p.K.ADDED", "I 1");
+        after.remove("p.K$In.REMOVED");
+
+        List<String> first = storer.replaceConstants(before);
+        List<String> second = storer.replaceConstants(after);
+        List<String> third = new Storer(rootDir).replaceConstants(after);
+
+        Assertions.assertEquals(Collections.emptyList(), first);
+        Assertions.assertEquals(Arrays.asList("p.K$In.REMOVED", "p.K.CHANGED", "p.K.RETYPED"), second);
+        Assertions.assertEquals(Collections.emptyList(), third);
+        Assertions.assertTrue(storer.holdsOnlyConstants());
+        storer.save("p.ATest", "", createDependencies(1));
+        Assertions.assertFalse(storer.holdsOnlyConstants());
+    }
+
+    @Test
+    public void aLongOrUnprintableConstantIsComparedExactly() throws Exception {
+        Storer storer = new Storer(Config.createRootDir(folder));
+        // The longest constant a class file holds.
+        char[] longest = new char[65535];
+        Arrays.fill(longest, 'a');
+        Map<String, String> constants = new HashMap<String, String>();
+        constants.put("p.K.NUL", "Ljava/lang/String; a\0b");
+        constants.put("p.K.SURROGATE", "Ljava/lang/String; \ud800");
+        constants.put("p.K.ZERO_WIDTH_SPACE", "Ljava/lang/String; a\u200bb");
+        constants.put("p.K.LONGEST", "Ljava/lang/String; " + new String(longest));
+
+        Assertions.assertEquals(Collections.emptyList(), storer.replaceConstants(constants));
+        Assertions.assertEquals(Collections.emptyList(), storer.replaceConstants(constants));
+        longest[longest.length - 1] = 'b';
+        constants.put("p.K.LONGEST", "Ljava/lang/String; " + new String(longest));
+        Assertions.assertEquals(Arrays.asList("p.K.LONGEST"), storer.replaceConstants(constants));
+    }
+
+    @Test
+    public void aDatabaseWithoutConstantsKeepsItsDependencies() throws Exception {
+        File rootDir = Config.createRootDir(folder);
+        Set<RegData> dependencies = createDependencies(2);
+        new Storer(rootDir).save("p.ATest", "", dependencies);
+        try (Connection connection = openAsAnotherJvm(";NON_KEYWORDS=VALUE");
+                Statement statement = connection.createStatement()) {
+            statement.execute("DROP TABLE Constant");
+        }
+
+        Assertions.assertFalse(new Storer(rootDir).holdsOnlyConstants());
+        Assertions.assertEquals("", warnings.toString());
+        Storer storer = new Storer(rootDir);
+        Assertions.assertEquals(Collections.emptyList(),
+                storer.replaceConstants(Collections.singletonMap("p.K.NAME", "I 1")));
+        Assertions.assertEquals(Arrays.asList("p.K.NAME"),
+                storer.replaceConstants(Collections.singletonMap("p.K.NAME", "I 2")));
+        Assertions.assertEquals(Arrays.asList("p.K.NAME"),
+                storer.replaceConstants(Collections.<String, String>emptyMap()));
+        Assertions.assertEquals(toTexts(dependencies), toTexts(storer.load("p.ATest", "")));
+    }
+
+    @Test
+    public void anUnusableDatabaseNamesNoConstant() throws Exception {
+        // H2's failed open can keep a file locked: one directory per cause.
+        File text = createDatabaseWithAConstant("text");
+        Files.write(text.toPath(), "not a database".getBytes(StandardCharsets.UTF_8));
+        File directory = createDatabaseWithAConstant("directory");
+        Files.delete(directory.toPath());
+        Files.createDirectory(directory.toPath());
+
+        for (File database : Arrays.asList(text, directory)) {
+            File rootDir = Config.createRootDir(database.getParentFile());
+            Assertions.assertFalse(new Storer(rootDir).holdsOnlyConstants(), database.getPath());
+            Assertions.assertEquals(Collections.emptyList(),
+                    new Storer(rootDir).replaceConstants(Collections.<String, String>emptyMap()), database.getPath());
+        }
+        Assertions.assertEquals("", warnings.toString());
+    }
+
+    private File createDatabaseWithAConstant(String module) throws Exception {
+        File database = new File(folder, module + "/cocounit.mv.db");
+        Files.createDirectory(database.getParentFile().toPath());
+        Storer storer = new Storer(Config.createRootDir(database.getParentFile()));
+        storer.replaceConstants(Collections.singletonMap("p.K.NAME", "I 1"));
+        Assertions.assertTrue(storer.holdsOnlyConstants(), "the constant is not stored");
+        return database;
     }
 
     /** Calls an H2 method; the test class path lacks H2. */

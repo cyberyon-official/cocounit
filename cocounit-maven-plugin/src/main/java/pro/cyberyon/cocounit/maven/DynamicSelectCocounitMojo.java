@@ -29,16 +29,19 @@ import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.agent.AgentLoader;
 import pro.cyberyon.cocounit.agent.CocounitAgent;
 import pro.cyberyon.cocounit.data.Storer;
+import pro.cyberyon.cocounit.hash.ConstantReader;
 import pro.cyberyon.cocounit.hash.Hasher;
 
 /**
@@ -53,10 +56,16 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
 
     /**
      * The compiler's own property, read to warn on changed-sources-only recompiles.
-     * Set in Cocounit's configuration, it changes only that warning, not the compiler.
+     * Set in Cocounit's configuration, it changes only the warnings, not the compiler.
      */
     @Parameter(property = "maven.compiler.useIncrementalCompilation", defaultValue = "true")
     private String useIncrementalCompilation;
+
+    /** The build's own property: it leaves the test classes missing or outdated. */
+    @Parameter(property = "maven.test.skip", defaultValue = "false")
+    private boolean mavenTestSkip;
+
+    private boolean compilesChangedSourcesOnly;
 
     public void execute() throws MojoExecutionException {
         if (getSkipme()) {
@@ -75,7 +84,8 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
                 configured = extractParamValue(compiler, "useIncrementalCompilation");
             }
             String value = configured != null ? configured : useIncrementalCompilation;
-            if ("false".equalsIgnoreCase(value.trim())) {
+            compilesChangedSourcesOnly = "false".equalsIgnoreCase(value.trim());
+            if (compilesChangedSourcesOnly) {
                 getLog().warn("useIncrementalCompilation is false: maven-compiler-plugin recompiles only the"
                         + " changed sources. The dependents of a changed class (inlined constants, changed"
                         + " signatures, across modules) may keep stale bytecode, so Cocounit may skip their"
@@ -132,14 +142,21 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
 
     @Override
     protected List<String> computeNonAffectedClasses() throws MojoExecutionException {
+        // The selection first: it repairs a damaged file.
         List<String> nonAffectedClasses = super.computeNonAffectedClasses();
-        holdDatabase(nonAffectedClasses);
+        Map<String, String> constants = compilesChangedSourcesOnly && !mavenTestSkip && isOn(Config.X_ENABLED_N)
+                ? readConstants() : null;
+        holdDatabase(nonAffectedClasses, constants != null && !constants.isEmpty());
+        if (constants != null) {
+            warnOfChangedConstants(constants);
+        }
         return nonAffectedClasses;
     }
 
-    /** Serves the file to the test JVMs; a module without tests gets none. */
-    private void holdDatabase(List<String> nonAffectedClasses) {
-        if (!isOn(Config.X_ENABLED_N) || !new File(project.getBuild().getTestOutputDirectory()).exists()) {
+    /** Serves the file to the test JVMs. Without tests or constants, creates none. */
+    private void holdDatabase(List<String> nonAffectedClasses, boolean hasConstants) {
+        if (!isOn(Config.X_ENABLED_N)
+                || !hasConstants && !new File(project.getBuild().getTestOutputDirectory()).exists()) {
             return;
         }
         Storer storer = new Storer(Config.createRootDir(parentdir));
@@ -148,6 +165,31 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
             storer.hold(options.getProperty(Config.BUILD_N), toBinaryNames(nonAffectedClasses));
         } else {
             storer.hold();
+        }
+    }
+
+    /** Null after a failed scan; empty when no constant remains. */
+    private Map<String, String> readConstants() {
+        try {
+            Map<String, String> constants = ConstantReader.read(
+                    new File(project.getBuild().getOutputDirectory()), project.getCompileSourceRoots());
+            constants.putAll(ConstantReader.read(
+                    new File(project.getBuild().getTestOutputDirectory()), project.getTestCompileSourceRoots()));
+            return constants;
+        } catch (IOException ex) {
+            getLog().debug("Cocounit cannot read the constants of " + project.getArtifactId()
+                    + ", so it compares none in this build.", ex);
+            return null;
+        }
+    }
+
+    private void warnOfChangedConstants(Map<String, String> constants) {
+        List<String> names = new Storer(Config.createRootDir(parentdir)).replaceConstants(constants);
+        if (!names.isEmpty()) {
+            getLog().warn("Constants changed or removed since the last build with this setting: "
+                    + String.join(", ", names) + ". The compiler recompiles only the changed sources, so the"
+                    + " classes that use these constants may still hold the old value: their tests may be"
+                    + " skipped or may test the old value. Run mvn clean to recompile them.");
         }
     }
 }

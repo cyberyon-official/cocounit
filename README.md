@@ -57,7 +57,13 @@ and only speeds up the build: the compiler then recompiles only the
 changed sources.  The dependents of a changed class (inlined constants,
 changed signatures, across modules) may keep stale bytecode, so their
 tests may be skipped: run `mvn clean` after such a change.  In this mode,
-`select` warns once per module.
+`select` warns once per module.  A second warning names each constant
+(`static final` primitive or `String`) of the module's own classes whose
+value or type changed, or that was removed, since the last build in this
+mode: the classes that use it may still hold the old value until
+`mvn clean`.  It shows once, on the build that sees the change.  A build
+with `maven.test.skip` compares no constant.  To compare constants, a
+module without tests that defines some gets a database too.
 
 Dependencies are stored in `cocounit.mv.db`, beside each module's
 `pom.xml`, and settings in the `.cocounit` directory (see
@@ -429,7 +435,8 @@ fails missed it. Allow one to two hours on a quiet machine.
 
 `--project` replays another pinned project, with a JDK 21: `digiwf-core`
 or `xs2a`, two Spring projects of many modules, whose integration tests
-run too. `--tool`, which can be repeated, names the tools to compare:
+run too. `xs2a-6.10` is an older `xs2a`, replayed with a JDK 8. `--tool`,
+which can be repeated, names the tools to compare:
 
 ```sh
 python3 bench/bench.py ../bench-results --jdk /path/to/jdk21 \
@@ -437,11 +444,11 @@ python3 bench/bench.py ../bench-results --jdk /path/to/jdk21 \
 ```
 
 With the four tools, allow four to seven hours and 20 GB of disk space
-for each of the two. An integration test class that already fails on
-your machine without selection, as without Docker, is listed as not run.
-On Windows, enable long paths first (`LongPathsEnabled`): paths in the
-copies of these projects can pass 260 characters. Turning it on needs
-administrator rights; without them, name a short work folder, for
+for `digiwf-core` or `xs2a`. An integration test class that already
+fails on your machine without selection, as without Docker, is listed as
+not run. On Windows, enable long paths first (`LongPathsEnabled`): paths
+in the copies of these projects can pass 260 characters. Turning it on
+needs administrator rights; without them, name a short work folder, for
 example at a drive root (`C:\bench`). With the setting off, the bench
 refuses its default work folder before any build.
 

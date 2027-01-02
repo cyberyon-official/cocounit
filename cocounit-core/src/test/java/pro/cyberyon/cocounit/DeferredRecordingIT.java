@@ -170,7 +170,32 @@ public class DeferredRecordingIT extends AbstractJUnitIT {
         Assertions.assertEquals(records.get(0), records.get(1));
     }
 
+    @Test
+    public void aCheckWaitsForAPendingSaveAndAForcedOneReadsNothing() throws Exception {
+        File project = copySample("check");
+        compile(project);
+        String output = runCheckMain(project, DEFERRED);
+        Assertions.assertTrue(output.contains("SavedTest affected: false"), output);
+        Assertions.assertFalse(output.contains("WARNING: Cocounit"), output);
+
+        File forced = copySample("check-forced");
+        compile(forced);
+        // Any read of this database warns.
+        Files.write(new File(forced, "cocounit.mv.db").toPath(), "not a database".getBytes(StandardCharsets.UTF_8));
+        String[] aroundMarker = runCheckMain(forced, DEFERRED + ",force.all=true").split("TWO CLASSES CHECKED", -1);
+        Assertions.assertEquals(2, aroundMarker.length);
+        Assertions.assertFalse(aroundMarker[0].contains("WARNING: Cocounit"), aroundMarker[0]);
+        Assertions.assertTrue(aroundMarker[1].contains("WARNING: Cocounit"), aroundMarker[1]);
+    }
+
     // INTERNAL
+
+    private static String runCheckMain(File project, String options) {
+        JavaCmd java = new JavaCmd(project, classPath(), "CheckMain", Config.AgentMode.JUNIT, options);
+        java.execute();
+        Assertions.assertTrue(java.isSuccess(), java.getOutputAsString());
+        return java.getOutputAsString();
+    }
 
     /** Beside the sample, not in a temporary directory: the monitor drops file:/tmp/ URLs on Linux. */
     private File copySample(String name) throws Exception {

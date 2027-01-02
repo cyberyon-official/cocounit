@@ -141,7 +141,7 @@ public final class DependencyAnalyzer {
             return true;
         }
         String fullMethodName = className + "." + CLASS_EXT;
-        boolean isAffected = hasEarlierUnsaved(className) || isAffected(mStorer.load(className, ""));
+        boolean isAffected = hasEarlierUnsaved(className) || isAffected(mStorer.loadForCheck(className));
         recordTestAffectedOutcome(fullMethodName, isAffected);
         return isAffected;
     }

@@ -4,7 +4,7 @@
   python3 bench/bench.py [<directory>]
       reverse replay: eleven merged changes taken out of Commons Lang
   python3 bench/bench.py [<directory>] --project digiwf-core --tool Cocounit --tool STARTS
-      reverse replay of a multi-module project (or xs2a), with the named tools
+      reverse replay of a multi-module project (or xs2a, xs2a-6.10), with the named tools
   python3 bench/bench.py [<directory>] --repository <url> --reference <commit> --branch <name>
       forward replay: each commit of the branch after the reference
 
@@ -155,6 +155,10 @@ PROJECTS = {
         [("Lombok class AisConsent", "aafb3ed7b459d87a81d8ad93f502ea6c2bc5ffed", True),
          ("EndpointAccessChecker", "f01ad1aa22d1a1ca75cbff8a3cc04688fda32b23", True)],
         NO_TEST_IS_NO_FAILURE, None, "verify", 1, mirrored="gitlab-maven"),
+    "xs2a-6.10": Project(
+        "https://github.com/adorsys/xs2a.git", "4cefdb65499ed0873481a68d91f0a23396a09b3a", 8,
+        [("AisConsent", "73c3bd73f0d21ec058117ea5de3aa2b4c81eba18", True)],
+        NO_TEST_IS_NO_FAILURE, None, "verify", 1),
 }
 MAVEN_CENTRAL = "https://repo.maven.apache.org/maven2"
 
