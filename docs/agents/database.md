@@ -12,6 +12,7 @@ and cleaned.
 - **The driver stays out of the project's classes.** It has its own class loader, and `DriverManager` is never used, so the project gets its own driver. Check: review.
 - **Paths start at a symbolic root.** An absolute path makes the database useless once the project moves. Check: review.
 - **Unique keys are the only indexes.** Another index makes the database larger and each save slower. Check: review.
+- **No code changes or deletes a row of `Checksum`, `File` or `Segment`.** The test-JVM selection keeps one read of every test class's dependencies, and uses it only for a class whose checksum ids are still the same, so the same ids must mean the same dependencies. Check: review.
 
 ## Holding the file
 

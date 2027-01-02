@@ -174,6 +174,14 @@ public final class Storer {
 
     private boolean mIsOff;
 
+    private String mFirstCheckedClass;
+
+    /**
+     * By test class, then checksum id.
+     * Null until a second test class is checked.
+     */
+    private Map<String, Map<String, RegData>> mClassDependencies;
+
     /**
      * Constructor; opens nothing.
      */
@@ -201,6 +209,35 @@ public final class Storer {
      */
     public synchronized Set<RegData> load(String className, String methodName) {
         return selectDependencies("= ?2", className, methodName);
+    }
+
+    /**
+     * Returns the dependencies of a test class whose selection is checked.
+     */
+    public synchronized Set<RegData> loadForCheck(String className) {
+        if (mClassDependencies == null) {
+            if (mFirstCheckedClass == null) {
+                mFirstCheckedClass = className;
+            }
+            if (className.equals(mFirstCheckedClass)) {
+                return load(className, "");
+            }
+            mClassDependencies = new HashMap<String, Map<String, RegData>>();
+            for (String[] row : selectRows("Test.methodName = ''")) {
+                mClassDependencies.computeIfAbsent(row[2], testClass -> new HashMap<String, RegData>())
+                        .put(row[3], toRegData(row));
+            }
+        }
+        Set<String> checksumIds = new HashSet<String>();
+        for (String[] row : select("SELECT Dependency.checksumId FROM Test JOIN Dependency"
+                + " ON Dependency.testId = Test.id WHERE Test.className = ? AND Test.methodName = ''", className)) {
+            checksumIds.add(row[0]);
+        }
+        Map<String, RegData> dependencies = mClassDependencies.getOrDefault(className, Collections.emptyMap());
+        if (!checksumIds.equals(dependencies.keySet())) {
+            return load(className, "");
+        }
+        return new HashSet<RegData>(dependencies.values());
     }
 
     /**
@@ -814,7 +851,7 @@ public final class Storer {
         return regData;
     }
 
-    /** Returns the path, checksum and test class of each dependency. */
+    /** Returns the path, checksum, test class and checksum id of each dependency. */
     private List<String[]> selectRows(String condition, String... parameters) {
         List<String[]> selected = select(String.format(Locale.ROOT, SELECT_DEPENDENCIES, condition), parameters);
         Map<String, String[]> checksums = new HashMap<String, String[]>();
@@ -831,7 +868,7 @@ public final class Storer {
                     turnOff(new IOException("a dependency of " + row[1] + " has no checksum"));
                     return Collections.emptyList();
                 }
-                rows.add(new String[] { checksum[1], checksum[2], row[1] });
+                rows.add(new String[] { checksum[1], checksum[2], row[1], checksum[0] });
             }
         }
         return rows;
