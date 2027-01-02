@@ -35,6 +35,7 @@ import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import pro.cyberyon.cocounit.Config;
 import pro.cyberyon.cocounit.agent.AgentLoader;
@@ -64,6 +65,8 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
     @Parameter(property = "maven.test.skip", defaultValue = "false")
     private boolean mavenTestSkip;
 
+    private boolean compilesChangedSourcesOnly;
+
     public void execute() throws MojoExecutionException {
         if (getSkipme()) {
             getLog().info("Cocounit is skipped.");
@@ -73,7 +76,6 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
             getLog().info("Tests are skipped.");
             return;
         }
-        boolean compilesChangedSourcesOnly = false;
         Plugin compiler = lookupPlugin("org.apache.maven.plugins:maven-compiler-plugin");
         if (compiler != null && !"pom".equals(project.getPackaging())) {
             PluginExecution compile = compiler.getExecutionsAsMap().get("default-compile");
@@ -96,13 +98,6 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
             super.execute();
         } else {
             executeThis();
-        }
-        // After the selection: it first repairs a damaged file.
-        Map<String, String> constants = compilesChangedSourcesOnly && !mavenTestSkip && isOn(Config.X_ENABLED_N)
-                ? readConstants() : null;
-        holdDatabase(constants != null && !constants.isEmpty());
-        if (constants != null) {
-            warnOfChangedConstants(constants);
         }
     }
 
@@ -145,13 +140,32 @@ public class DynamicSelectCocounitMojo extends StaticSelectCocounitMojo {
         }
     }
 
+    @Override
+    protected List<String> computeNonAffectedClasses() throws MojoExecutionException {
+        // The selection first: it repairs a damaged file.
+        List<String> nonAffectedClasses = super.computeNonAffectedClasses();
+        Map<String, String> constants = compilesChangedSourcesOnly && !mavenTestSkip && isOn(Config.X_ENABLED_N)
+                ? readConstants() : null;
+        holdDatabase(nonAffectedClasses, constants != null && !constants.isEmpty());
+        if (constants != null) {
+            warnOfChangedConstants(constants);
+        }
+        return nonAffectedClasses;
+    }
+
     /** Serves the file to the test JVMs. Without tests or constants, creates none. */
-    private void holdDatabase(boolean hasConstants) {
+    private void holdDatabase(List<String> nonAffectedClasses, boolean hasConstants) {
         if (!isOn(Config.X_ENABLED_N)
                 || !hasConstants && !new File(project.getBuild().getTestOutputDirectory()).exists()) {
             return;
         }
-        new Storer(Config.createRootDir(parentdir)).hold();
+        Storer storer = new Storer(Config.createRootDir(parentdir));
+        Properties options = Config.unpackOptions(getOptions());
+        if (Config.isRecordingDeferred(options)) {
+            storer.hold(options.getProperty(Config.BUILD_N), toBinaryNames(nonAffectedClasses));
+        } else {
+            storer.hold();
+        }
     }
 
     /** Null after a failed scan; empty when no constant remains. */

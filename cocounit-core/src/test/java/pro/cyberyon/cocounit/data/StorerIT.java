@@ -806,6 +806,7 @@ public class StorerIT {
                     "File(segmentId, name, kind) SELECT X, X, 'CLASS'", "Checksum(fileId, value) SELECT X, X",
                     "Test(className, methodName) SELECT 'p.Test' || X, ''",
                     "Constant(name, value) SELECT 'p.K.NAME' || X, 'I ' || X",
+                    "UnsavedRecord(className, build) SELECT 'p.Test' || X, ''",
                     "Dependency(testId, checksumId) SELECT X, X")) {
                 statement.execute("INSERT INTO " + insert + " FROM SYSTEM_RANGE(1, 1000)");
             }
@@ -827,8 +828,8 @@ public class StorerIT {
                 }
             }
         }
-        // Six tables, their unique indexes and H2's own catalog.
-        Assertions.assertEquals(13, pages.size(), pages.toString());
+        // Seven tables, their unique indexes and H2's own catalog.
+        Assertions.assertEquals(15, pages.size(), pages.toString());
 
         List<String> kept = new ArrayList<String>();
         try {

@@ -19,7 +19,7 @@ A class file or other file a test class used while it ran, recorded with its che
 _Avoid_: coverage, impacted file
 
 **Checksum**:
-The hash of a dependency's content (CRC32 or MD5); for class files, computed without debug info by default, so a change to comments or line numbers changes nothing. It also depends on `tracking`: changing it affects every test class. For a class, it also says whether the test class path gives that class: nothing is added when it does, `elsewhere:` starts the checksum when it gives another one or takes it from a jar with other content, `missing:` when it gives none.
+The hash of a dependency's content (CRC32 or MD5); for class files, computed without debug info by default, so a change to comments or line numbers changes nothing. It also depends on `tracking`: changing it affects every test class. For a class, it also says whether the test class path gives that class: nothing is added when it does, `elsewhere:` starts the checksum when it gives another one or takes it from a jar with other content, `missing:` when it gives none. `rewritten:` starts the checksum of a class file that changed before deferred recording read it: it never matches.
 _Avoid_: hash value, fingerprint
 
 **File dependency**:
@@ -36,7 +36,7 @@ A `static final` primitive or `String` whose value the compiler copies into the 
 One part of a dependency's path in the database: a folder, a package, a jar, or a root (the module, its project or the local Maven repository), which lets the database move.
 
 **Affected**:
-A test class with no dependency in the database, or at least one whose checksum changed. It runs.
+A test class with no dependency in the database, or at least one whose checksum changed, or whose record an earlier build left unsaved. It runs.
 _Avoid_: impacted, dirty, changed
 
 **Skipped**:
@@ -71,6 +71,13 @@ What collection falls back to when test classes run concurrently in one JVM: eac
 
 **Method-level selection**:
 The experimental option (`methodselection`) that, inside an affected JUnit 5+ test class, runs only its affected test methods.
+
+**Deferred recording**:
+The option (`deferredrecording`) that lets the next test class start before the previous one's record is computed and saved: one background thread of the test JVM does both.
+_Avoid_: asynchronous recording, background save
+
+**Unsaved record**:
+The mark Maven's JVM puts in the database, with deferred recording, on each recorded test class it does not skip. Saving the class's record removes it; left by an earlier build, it makes the class affected.
 
 **Plugin parameter**:
 A setting of the Maven plugin, also settable as a Maven property. With the options in `xargs`, which override it, it is the only configuration.
