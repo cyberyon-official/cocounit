@@ -40,8 +40,10 @@ public class DeferredRecorderIT {
         List<String> events = Collections.synchronizedList(new ArrayList<String>());
         List<String> expected = new ArrayList<String>();
         AtomicBoolean isInterrupted = new AtomicBoolean();
+        CountDownLatch isInterruptSet = new CountDownLatch(1);
         Thread testThread = new Thread(() -> {
             Thread.currentThread().interrupt();
+            isInterruptSet.countDown();
             recorder.submit("p.LastTest", () -> events.add("record " + limit));
             isInterrupted.set(Thread.currentThread().isInterrupted());
         });
@@ -56,7 +58,9 @@ public class DeferredRecorderIT {
                     });
                 }
                 testThread.start();
-                while (testThread.getState() != Thread.State.WAITING
+                isInterruptSet.await();
+                // A pending interrupt ends the first wait at once: read it before the state.
+                while ((testThread.isInterrupted() || testThread.getState() != Thread.State.WAITING)
                         && testThread.getState() != Thread.State.TERMINATED) {
                     Thread.yield();
                 }
